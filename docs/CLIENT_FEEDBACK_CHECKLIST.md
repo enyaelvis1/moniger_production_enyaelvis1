@@ -665,6 +665,7 @@ For every workspace, execute the applicable feature matrix and record Pass/Fail,
 ## 24) Receiving-account onboarding and vendor bill payment
 
 - [x] Highlight connecting and verifying the receiving account early in the workspace onboarding checklist, with a clear requirement before sending invoices.
+- [x] Show a visible `Pay now` button on each bill row for easy access to the existing payout flow.
 - [x] Add a vendor-row **Pay now** shortcut that requires selecting an outstanding bill and uses the existing payout safeguards.
 - [x] Fix the payout handler's missing numeric helper and deploy `workspace-payout-execution` version 18.
 - [x] Clarify that the Moniger workspace funding balance and Paystack's transfer balance are separate; insufficient Paystack transfer balance is now explained in the payout UI.
