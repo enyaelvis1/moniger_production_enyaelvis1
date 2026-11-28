@@ -401,6 +401,7 @@ Expected result:
 - Sending an invoice, enabling its public payment link, and initializing Paystack checkout require a Paystack-verified, active subaccount and an aligned workspace override or active platform default in the same currency.
 - A workspace-specific rule can override the platform default when it has been successfully synced to the current receiving account.
 - Already-completed payments are not changed by fee-setting updates.
+- After a successful routed invoice payment, the Dashboard's **Invoice proceeds routed** figure shows Paystack's reported subaccount share; **Funding balance** remains the separate outgoing-payout wallet amount.
 
 Important note:
 
@@ -576,11 +577,24 @@ The current release is ready for structured client UAT around:
 ### Bill breakdown summary
 
 1. Open **Bills -> Add Bill** on an active workspace.
-2. Select a vendor and enter a subtotal, for example `10000`, and tax/charges, for example `750`.
+2. Select a vendor, add line items totaling `10000`, and confirm tax defaults to `7.5%` and is calculated as `750` automatically.
 3. Confirm the read-only **Total amount** immediately shows `10750`.
-4. Save the bill, reopen it, and confirm the subtotal, tax/charges, and total remain correct.
-5. Open the bill's details and confirm the same breakdown is visible before using **Pay now** or **Schedule Payment**.
-6. Repeat with zero tax and confirm the total equals the subtotal.
+4. Change the rate to `5%` and confirm tax recalculates to `500`; change it to `0%` and confirm tax is zero.
+5. Save the bill, reopen it, and confirm its subtotal, tax rate, and total remain correct.
+6. Open the bill's details and confirm the same breakdown is visible before using **Pay now** or **Schedule Payment**.
+
+### Invoice tax calculation
+
+1. Open **Invoices -> Create Invoice**, continue to line items, and add an item totaling `5000`.
+2. Confirm **Tax %** defaults to `7.5`, tax shows `375`, and the grand total shows `5375`.
+3. Change the tax rate to `0` and confirm tax becomes zero and the grand total equals the subtotal.
+4. Set the rate to `5` and confirm tax recalculates to `250` and the grand total to `5250`.
+
+### Workspace subscription prices
+
+1. Open `/pricing` and confirm Growth is NGN 5,000/month and Business is NGN 8,000/month.
+2. Start a new paid checkout in the approved test environment and confirm the Paystack amount matches the selected plan.
+3. Confirm existing active subscriptions continue to show their current renewal amount; this price update applies to new checkouts.
 
 ### Vendor invoice attachments
 

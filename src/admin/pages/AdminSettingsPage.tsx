@@ -525,7 +525,7 @@ const AdminSettingsPage = () => {
                                   },
                                 }));
                               }}
-                              placeholder="NGN 29,000/mo"
+                              placeholder="NGN 5,000/mo"
                               className="border-white/10 bg-[#0F1621] text-white placeholder:text-white/30"
                             />
                           </div>

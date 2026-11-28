@@ -219,6 +219,16 @@ const Dashboard = () => {
       sub: (dashboard?.overdueCount ?? 0) > 0 ? "Needs attention across invoices and bills" : "No overdue records right now",
       value: String(dashboard?.overdueCount ?? 0),
     },
+    {
+      accent: "from-[#0F766E] to-[#2DD4BF]",
+      icon: Wallet,
+      iconBg: "bg-[#CCFBF1]",
+      iconColor: "text-[#0F766E]",
+      label: "Invoice proceeds routed",
+      sub: "Paystack-reported subaccount share this month",
+      subColor: "text-[#0F766E]",
+      value: formatCurrency(dashboard?.routedToSubaccountThisMonth ?? 0, currency),
+    },
   ];
   const quickActions = [
     { gradient: "from-[#5B67F7] to-[#7C85FF]", href: "/invoices", icon: FileText, label: t("dashboard.quickActions.newInvoice") },
@@ -229,6 +239,7 @@ const Dashboard = () => {
   const mobileSummaryGroups = [
     mobileSummaryCards.slice(0, 2),
     mobileSummaryCards.slice(2, 4),
+    mobileSummaryCards.slice(4, 6),
   ].filter((group) => group.length > 0);
 
   return (
@@ -375,7 +386,7 @@ const Dashboard = () => {
             </div>
           </motion.div>
 
-          <div className="hidden min-w-0 md:grid grid-cols-2 gap-3 xl:grid-cols-5">
+          <div className="hidden min-w-0 md:grid grid-cols-2 gap-3 xl:grid-cols-6">
             {summaryCards.map((card, index) => (
               <MotionCard
                 key={card.label}

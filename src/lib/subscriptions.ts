@@ -65,7 +65,7 @@ export const defaultSubscriptionCatalog: SubscriptionCatalog = {
       "Advanced permissions",
       "Dedicated onboarding",
     ],
-    priceLabel: "NGN 89,000/mo",
+    priceLabel: "NGN 8,000/mo",
   },
   growth: {
     defaultBillingCycle: "monthly",
@@ -77,7 +77,7 @@ export const defaultSubscriptionCatalog: SubscriptionCatalog = {
       "CSV import/export",
       "Up to 5 team members",
     ],
-    priceLabel: "NGN 29,000/mo",
+    priceLabel: "NGN 5,000/mo",
   },
   starter: {
     defaultBillingCycle: "free",
