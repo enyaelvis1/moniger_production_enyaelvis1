@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getWorkspaceSubscriptionEntitlements, type WorkspaceSubscription } from "@/hooks/use-workspace-subscription";
 
 const subscription = (plan: WorkspaceSubscription["plan"], status: WorkspaceSubscription["status"]): WorkspaceSubscription => ({
-  amount: plan === "business" ? 89000 : plan === "growth" ? 29000 : 0,
+  amount: plan === "business" ? 8000 : plan === "growth" ? 5000 : 0,
   billingCycle: plan === "starter" ? "free" : "monthly",
   businessId: `${plan}-workspace`,
   cancelAtPeriodEnd: false,

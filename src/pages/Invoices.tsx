@@ -108,7 +108,7 @@ const createInvoiceForm = (invoiceNumber: string): InvoiceFormState => ({
   issueDate: format(new Date(), "yyyy-MM-dd"),
   lineItems: [emptyLineItem()],
   notes: "",
-  taxPercent: 0,
+  taxPercent: 7.5,
 });
 
 const invoiceFormValidator = createFormValidator({
@@ -276,8 +276,8 @@ const calculateTotals = (lineItems: FinanceLineItem[], taxPercent: number) => {
     0,
   );
   const normalizedTaxPercent = Math.max(0, Number(taxPercent) || 0);
-  const taxAmount = subtotal * (normalizedTaxPercent / 100);
-  const grandTotal = subtotal + taxAmount;
+  const taxAmount = Math.round((subtotal * (normalizedTaxPercent / 100) + Number.EPSILON) * 100) / 100;
+  const grandTotal = Math.round((subtotal + taxAmount + Number.EPSILON) * 100) / 100;
 
   return {
     grandTotal,
@@ -1789,9 +1789,15 @@ const InvoicesPage = () => {
                             <span className="text-muted-foreground">Tax %</span>
                             <Input
                               type="number"
-                              value={form.taxPercent || ""}
+                              min="0"
+                              max="100"
+                              step="0.1"
+                              value={form.taxPercent}
                               onChange={(event) =>
-                                setForm((currentForm) => ({ ...currentForm, taxPercent: Number(event.target.value) }))
+                                setForm((currentForm) => ({
+                                  ...currentForm,
+                                  taxPercent: Math.min(100, Math.max(0, Number(event.target.value) || 0)),
+                                }))
                               }
                               className="h-10 w-full rounded-lg text-left sm:w-24 sm:text-right"
                               disabled={isReadOnly}
