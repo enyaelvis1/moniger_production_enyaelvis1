@@ -308,7 +308,8 @@ const InvoicesPage = () => {
   const navigate = useNavigate();
   const { formatCurrency, formatDateTime, language, t } = useLocalization();
   const settingsQuery = useSettingsData(user?.id);
-  const { subscription } = useWorkspaceSubscription();
+  const workspaceSubscription = useWorkspaceSubscription();
+  const { subscription } = workspaceSubscription;
   const businessId = settingsQuery.data?.business?.id;
   const businessName = settingsQuery.data?.business?.name ?? "Moniger Workspace";
   const payoutRoutingQuery = useWorkspacePayoutRoutingConfig(businessId);
@@ -339,13 +340,13 @@ const InvoicesPage = () => {
 
   const invoices = useMemo(() => invoicesQuery.data ?? [], [invoicesQuery.data]);
   const customers = useMemo(() => customersQuery.data ?? [], [customersQuery.data]);
-  const isStarterPlan = subscription?.plan === "starter";
+  const hasStarterLimits = subscription?.plan === "starter" && !workspaceSubscription.entitlements.hasTestPlanAccess;
   const starterInvoiceCount = useMemo(() => {
-    if (!isStarterPlan) return 0;
+    if (!hasStarterLimits) return 0;
     const startOfMonth = format(new Date(), "yyyy-MM-01");
     return invoices.filter((invoice) => invoice.issueDate >= startOfMonth && invoice.status !== "cancelled").length;
-  }, [format, invoices, isStarterPlan]);
-  const starterInvoiceLimitReached = isStarterPlan && starterInvoiceCount >= 10;
+  }, [format, invoices, hasStarterLimits]);
+  const starterInvoiceLimitReached = hasStarterLimits && starterInvoiceCount >= 10;
   const customerById = useMemo(() => new Map(customers.map((customer) => [customer.id, customer])), [customers]);
   const activeInvoice = useMemo(
     () => invoices.find((invoice) => invoice.id === activeInvoiceId) ?? null,
@@ -1152,7 +1153,7 @@ const InvoicesPage = () => {
   };
 
   const handleDownloadInvoicePdf = async (invoice: InvoiceRecord) => {
-    if (isStarterPlan) {
+    if (hasStarterLimits) {
       toast({
         title: "PDF export is a paid-plan feature",
         description: "Upgrade to Growth or Business to download invoice PDFs.",
@@ -1403,7 +1404,7 @@ const InvoicesPage = () => {
               <DropdownMenuItem onClick={() => void handleOpenPaymentLink(row)} disabled={!canShareInvoicePaymentLink(row)}>
                 Open Payment Page
               </DropdownMenuItem>
-              {!isStarterPlan ? (
+              {!hasStarterLimits ? (
                 <DropdownMenuItem onClick={() => void handleDownloadInvoicePdf(row)}>
                   Download PDF
                 </DropdownMenuItem>
@@ -1470,7 +1471,7 @@ const InvoicesPage = () => {
           />
         ) : null}
 
-        {isStarterPlan ? (
+        {hasStarterLimits ? (
           <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-foreground">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <p>
@@ -2184,7 +2185,7 @@ const InvoicesPage = () => {
             searchValue={search}
             onSearchChange={setSearch}
             searchPlaceholder="Invoice number or customer"
-            toolbarSlot={isStarterPlan ? null : <AdvancedFilter definitions={advancedFilterDefinitions} state={advancedFilters} onChange={setAdvancedFilters} storageKey="invoices" />}
+            toolbarSlot={hasStarterLimits ? null : <AdvancedFilter definitions={advancedFilterDefinitions} state={advancedFilters} onChange={setAdvancedFilters} storageKey="invoices" />}
             emptyTitle="No invoices found"
             emptyDescription="Create your first invoice to get started."
             onRowClick={openViewDrawer}

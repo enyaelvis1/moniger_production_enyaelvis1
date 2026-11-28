@@ -279,7 +279,7 @@ const VendorsPage = () => {
   const isSettingsLoading = settingsQuery.isLoading && !settingsQuery.data;
   const isVendorsLoading = vendorsQuery.isLoading && !vendorsQuery.data;
   const isMutating = createVendor.isPending || deleteVendor.isPending || updateVendor.isPending;
-  const starterVendorLimit = workspaceSubscription.subscription?.plan === "starter";
+  const starterVendorLimit = workspaceSubscription.subscription?.plan === "starter" && !workspaceSubscription.entitlements.hasTestPlanAccess;
   const vendorLimitReached = starterVendorLimit && allVendors.length >= 3;
 
   const openCreateModal = () => {
