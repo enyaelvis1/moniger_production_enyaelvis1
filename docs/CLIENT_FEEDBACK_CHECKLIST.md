@@ -661,3 +661,11 @@ For every workspace, execute the applicable feature matrix and record Pass/Fail,
 3. Set a paid subscription renewal date in the past; invoke the automation and confirm the subscription becomes `expired`, the expiry notice is recorded, and paid workspace routes show the renewal screen.
 4. Confirm Dashboard and Workspace Settings remain available so the owner can renew.
 5. Confirm a Starter workspace remains usable and receives no paid-renewal reminder.
+
+## 24) Receiving-account onboarding and vendor bill payment
+
+- [x] Highlight connecting and verifying the receiving account early in the workspace onboarding checklist, with a clear requirement before sending invoices.
+- [x] Add a vendor-row **Pay now** shortcut that requires selecting an outstanding bill and uses the existing payout safeguards.
+- [x] Fix the payout handler's missing numeric helper and deploy `workspace-payout-execution` version 18.
+- [x] Clarify that the Moniger workspace funding balance and Paystack's transfer balance are separate; insufficient Paystack transfer balance is now explained in the payout UI.
+- [ ] Complete a controlled successful payout UAT after the connected Paystack transfer balance can cover the payout and provider fee.

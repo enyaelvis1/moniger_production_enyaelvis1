@@ -161,6 +161,8 @@ Foundation note:
 - [x] Deploy the payout-execution Edge Function that can reserve wallet funds and initiate Paystack transfers.
 - [x] Wire the `Pay now` bill action into the new payout-execution path.
 
+Runtime fix (2026-11-28): Supabase logs showed `ReferenceError: asNumber is not defined` while loading workspace data, before any Paystack transfer request. The missing finite-number coercion helper was restored and `workspace-payout-execution` version 18 was deployed to project `qfhjlqskucabzxepqbpl`. No database migration was needed. A later attempt showed ₦400 available in the Moniger workspace wallet and ₦0 reserved, while Paystack rejected the ₦107.50 transfer because its separate transfer balance was insufficient; the payout had no provider reference and no transfer was created. User-facing copy now distinguishes these balances. A successful end-to-end transfer check remains pending; do not treat deployment or an HTTP 200 from the scheduled runner as proof of a completed transfer.
+
 Phase 3 test checklist:
 
 - [ ] Fund a workspace wallet.
