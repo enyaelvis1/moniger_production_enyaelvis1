@@ -145,6 +145,23 @@ Expected result:
 - Closing the tab/browser requires sign-in again.
 - A new tab should not inherit the session as broadly as before.
 
+### 1.7 Temporary paid-feature test access
+
+Test steps:
+
+1. Have an authorized operator provision a time-limited Business test-access override for the intended workspace owner account.
+2. Sign in as that exact account and confirm the sidebar shows the actual billing plan separately from the test-access badge.
+3. Open Growth/Business-only pages and exercise the higher-tier workflows, including invoice/customer/vendor limits where applicable.
+4. Confirm the workspace subscription still shows its real plan and no Paystack checkout, subscription, or revenue record was created by the override.
+5. Sign in as another active member of the same workspace and confirm the override does not grant that member paid features.
+6. After the override expiry (or Super Admin revocation), refresh and confirm paid-only access and Starter limit bypasses are removed.
+
+Expected result:
+
+- The override is bound to one user and one workspace and has an explicit expiry.
+- The highest Business feature set can be exercised without representing the account as paid or changing its Paystack billing state.
+- Database policies and Starter quota triggers enforce the same user-specific boundary as the UI.
+
 ## 2. Customer And Vendor Data Management
 
 ### 2.0 Starter receiving account and invoice routing

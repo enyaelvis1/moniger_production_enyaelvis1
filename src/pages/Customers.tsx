@@ -336,7 +336,7 @@ const CustomersPage = () => {
   const isSettingsLoading = settingsQuery.isLoading && !settingsQuery.data;
   const isCustomersLoading = customersQuery.isLoading && !customersQuery.data;
   const isMutating = createCustomer.isPending || deleteCustomer.isPending || updateCustomer.isPending;
-  const starterCustomerLimit = workspaceSubscription.subscription?.plan === "starter";
+  const starterCustomerLimit = workspaceSubscription.subscription?.plan === "starter" && !workspaceSubscription.entitlements.hasTestPlanAccess;
   const customerLimitReached = starterCustomerLimit && allCustomers.length >= 3;
 
   const openCreateModal = () => {
