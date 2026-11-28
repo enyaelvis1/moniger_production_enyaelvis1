@@ -87,7 +87,7 @@ type BillFormState = {
   dueDate: string;
   notes: string;
   subtotal: number;
-  taxTotal: number;
+  taxPercent: number;
   lineItems: FinanceLineItem[];
   vendorId: string;
 };
@@ -103,7 +103,7 @@ const createBillForm = (billNumber: string): BillFormState => ({
   dueDate: "",
   notes: "",
   subtotal: 0,
-  taxTotal: 0,
+  taxPercent: 7.5,
   lineItems: [],
   vendorId: "",
 });
@@ -118,6 +118,10 @@ const billFormValidator = createFormValidator({
 const inputErrorClassName = "border-destructive focus-visible:ring-destructive";
 const selectErrorClassName = "border-destructive focus:ring-destructive";
 const inlineErrorClassName = "text-sm font-medium text-destructive";
+const getBillTaxPercent = (subtotal: number, taxTotal: number) =>
+  subtotal > 0
+    ? Math.round((taxTotal / subtotal) * 10000) / 100
+    : 0;
 
 const statusBadge = (status: BillRecord["status"]) => {
   const map = {
@@ -414,7 +418,7 @@ const BillsPage = () => {
       dueDate: bill.dueDate ?? "",
       notes: bill.notes,
       subtotal: bill.subtotal,
-      taxTotal: bill.taxTotal,
+      taxPercent: getBillTaxPercent(bill.subtotal, bill.taxTotal),
       lineItems: bill.lineItems,
       vendorId: bill.vendorId,
     });
@@ -441,7 +445,7 @@ const BillsPage = () => {
       dueDate: bill.dueDate ?? "",
       notes: bill.notes,
       subtotal: bill.subtotal,
-      taxTotal: bill.taxTotal,
+      taxPercent: getBillTaxPercent(bill.subtotal, bill.taxTotal),
       lineItems: bill.lineItems,
       vendorId: bill.vendorId,
     });
@@ -475,7 +479,7 @@ const BillsPage = () => {
 
   const validateForm = (): BillFormErrors => {
     return billFormValidator({
-      amount: Number(form.subtotal) + Number(form.taxTotal) || 0,
+      amount: effectiveSubtotal + calculatedTaxTotal || 0,
       billDate: form.billDate,
       vendorId: form.vendorId,
     }) as BillFormErrors;
@@ -492,9 +496,11 @@ const BillsPage = () => {
     form.lineItems.length > 0
       ? Math.round(lineItemsSubtotal * 100) / 100
       : Number(form.subtotal) || 0;
+  const calculatedTaxTotal =
+    Math.round(effectiveSubtotal * (Math.max(0, Number(form.taxPercent) || 0) / 100) * 100) / 100;
 
   const buildPayload = (status: BillRecord["status"]) => ({
-    amount: Math.max(0, effectiveSubtotal + (Number(form.taxTotal) || 0)),
+    amount: Math.max(0, effectiveSubtotal + calculatedTaxTotal),
     bill_date: form.billDate,
     bill_number: form.billNumber,
     category: normalizeOptionalText(form.category),
@@ -507,7 +513,7 @@ const BillsPage = () => {
     status,
     line_items: form.lineItems,
     subtotal: Math.max(0, effectiveSubtotal),
-    tax_total: Math.max(0, Number(form.taxTotal) || 0),
+    tax_total: Math.max(0, calculatedTaxTotal),
     vendor_id: form.vendorId,
   });
 
@@ -1672,30 +1678,33 @@ const BillsPage = () => {
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="bill-tax">Tax / charges</Label>
+                    <Label htmlFor="bill-tax">Tax rate (%)</Label>
                     <div className="relative">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                        ₦
+                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                        %
                       </span>
                       <Input
                         id="bill-tax"
                         type="number"
                         min="0"
-                        step="0.01"
+                        max="100"
+                        step="0.1"
                         inputMode="decimal"
-                        value={form.taxTotal || ""}
+                        value={form.taxPercent}
                         onChange={(event) => {
                           clearFormError("amount");
                           setForm((currentForm) => ({
                             ...currentForm,
-                            taxTotal: Number(event.target.value) || 0,
+                            taxPercent: Math.min(100, Math.max(0, Number(event.target.value) || 0)),
                           }));
                         }}
-                        className="rounded-lg pl-9"
-                        placeholder="0"
+                        className="rounded-lg pr-9"
                         disabled={isReadOnly}
                       />
                     </div>
+                    <p className="text-xs text-muted-foreground">
+                      {formatNaira(calculatedTaxTotal)} tax calculated at {form.taxPercent}%.
+                    </p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="bill-amount">Total amount</Label>
@@ -1711,7 +1720,7 @@ const BillsPage = () => {
                           required: true,
                         })}
                         type="number"
-                        value={effectiveSubtotal + Number(form.taxTotal) || ""}
+                        value={effectiveSubtotal + calculatedTaxTotal || ""}
                         className={`rounded-lg bg-muted pl-9 ${formErrors.amount ? inputErrorClassName : ""}`}
                         readOnly
                         disabled={isReadOnly}

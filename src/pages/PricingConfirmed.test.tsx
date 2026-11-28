@@ -89,7 +89,7 @@ describe("PricingConfirmedPage", () => {
       kind: "verified",
       ok: true,
       subscription: {
-        amount: 29000,
+        amount: 5000,
         billingCycle: "monthly",
         businessId: "business-1",
         businessName: "Acme Workspace",
@@ -128,7 +128,7 @@ describe("PricingConfirmedPage", () => {
         kind: "verified",
         ok: true,
         subscription: {
-          amount: 89000,
+          amount: 8000,
           billingCycle: "monthly",
           businessId: "business-1",
           businessName: "Acme Workspace",

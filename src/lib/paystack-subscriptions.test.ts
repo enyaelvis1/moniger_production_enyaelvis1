@@ -28,7 +28,7 @@ describe("paystack subscription helpers", () => {
   it("builds a canonical active summary for non-renewing subscriptions", () => {
     const summary = getCanonicalSummaryFromPaystackSubscription({
       checkoutSession: {
-        amount: 29000,
+        amount: 5000,
         billing_cycle: "monthly",
         business_id: "biz-1",
         currency: "NGN",
@@ -38,7 +38,7 @@ describe("paystack subscription helpers", () => {
         provider_plan_code: "PLAN_GROWTH",
       },
       existingSubscription: {
-        amount: 29000,
+        amount: 5000,
         billing_cycle: "monthly",
         currency: "NGN",
         provider_customer_id: null,
@@ -49,7 +49,7 @@ describe("paystack subscription helpers", () => {
         status: "active",
       },
       subscription: {
-        amount: 2900000,
+        amount: 500000,
         createdAt: "2026-05-21T09:00:00.000Z",
         customer: {
           customer_code: "CUS_123",
@@ -67,7 +67,7 @@ describe("paystack subscription helpers", () => {
     });
 
     expect(summary).toEqual({
-      amount: 29000,
+      amount: 5000,
       billingCycle: "monthly",
       cancelAtPeriodEnd: true,
       cancelledAt: null,
@@ -88,7 +88,7 @@ describe("paystack subscription helpers", () => {
 
     const summary = getCanonicalSummaryFromPaystackSubscription({
       checkoutSession: {
-        amount: 89000,
+        amount: 8000,
         billing_cycle: "annual",
         business_id: "biz-2",
         currency: "NGN",
@@ -99,7 +99,7 @@ describe("paystack subscription helpers", () => {
       },
       existingSubscription: null,
       subscription: {
-        amount: 106800000,
+        amount: 9600000,
         customer: {
           id: 77,
         },
@@ -115,7 +115,7 @@ describe("paystack subscription helpers", () => {
     expect(summary.status).toBe("past_due");
     expect(summary.cancelAtPeriodEnd).toBe(false);
     expect(summary.billingCycle).toBe("annual");
-    expect(summary.amount).toBe(1068000);
+    expect(summary.amount).toBe(96000);
     expect(summary.paystackCustomerId).toBe("77");
     expect(summary.nextRenewalAt).toBe("2027-05-21T10:30:00.000Z");
   });
@@ -123,7 +123,7 @@ describe("paystack subscription helpers", () => {
   it("maps disabled subscriptions to cancelled and keeps the best available fallback values", () => {
     const summary = getCanonicalSummaryFromPaystackSubscription({
       checkoutSession: {
-        amount: 29000,
+        amount: 5000,
         billing_cycle: "monthly",
         business_id: "biz-3",
         currency: "GHS",

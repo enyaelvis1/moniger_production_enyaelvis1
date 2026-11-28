@@ -70,8 +70,8 @@ type CanonicalSubscriptionSummary = {
 };
 
 const defaultBillingCatalog: Record<ManagedSubscriptionPlan, SubscriptionDefaults> = {
-  business: { amount: 89000, billingCycle: "monthly", currency: "NGN" },
-  growth: { amount: 29000, billingCycle: "monthly", currency: "NGN" },
+  business: { amount: 8000, billingCycle: "monthly", currency: "NGN" },
+  growth: { amount: 5000, billingCycle: "monthly", currency: "NGN" },
   starter: { amount: 0, billingCycle: "free", currency: "NGN" },
 };
 

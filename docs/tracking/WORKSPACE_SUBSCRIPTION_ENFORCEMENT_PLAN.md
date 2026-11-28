@@ -24,13 +24,13 @@ Canonical plan copy to keep in sync:
   - Basic payment tracking
   - Email support
 - Growth
-  - NGN 29,000/mo
+  - NGN 5,000/mo
   - Unlimited invoices
   - 5 team members
   - Approval workflows
   - Priority support
 - Business
-  - NGN 89,000/mo
+  - NGN 8,000/mo
   - Advanced permissions
   - Unlimited team members
   - CSV and PDF exports
