@@ -38,13 +38,22 @@ const OnboardingChecklist = ({ businessId, businessReady, customerCount, vendorC
   const [previewErrors, setPreviewErrors] = useState<string[]>([]);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const selectedTemplate = importTemplates.find((template) => template.key === selectedTemplateKey) ?? importTemplates[0];
+  const routingReady = routingQuery.data?.routingReady === true;
   const items = [
-    { complete: businessReady, description: "Add your business name and operating details.", label: "Complete workspace profile", to: "/settings?tab=profile" },
-    { complete: customerCount > 0, description: "Create the customer records you will bill.", label: "Add your first customer", to: "/customers" },
-    { complete: vendorCount > 0, description: "Add vendors for your payable workflows.", label: "Add your first vendor", to: "/vendors" },
-    { complete: routingQuery.data?.routingReady === true, description: "Connect and verify the bank account that should receive invoice payments, then confirm Moniger routing is ready.", label: "Set up invoice payment routing", to: "/marketplace-routing" },
-    { complete: invoiceCount > 0, description: "Issue an invoice and start tracking receivables.", label: "Create your first invoice", to: "/invoices" },
-    { complete: billCount > 0, description: "Record a bill and review the payable path.", label: "Record your first bill", to: "/bills" },
+    { complete: businessReady, description: "Add your business name and operating details.", label: "Complete workspace profile", requiredForInvoicePayments: false, to: "/settings?tab=profile" },
+    {
+      complete: routingReady,
+      description: routingReady
+        ? "Ready for new customer invoice payments. Paystack routes the configured share to this receiving account."
+        : "Connect and verify your receiving account and activate Moniger routing before customers can pay your invoices.",
+      label: "Connect your receiving account",
+      requiredForInvoicePayments: true,
+      to: "/marketplace-routing",
+    },
+    { complete: customerCount > 0, description: "Create the customer records you will bill.", label: "Add your first customer", requiredForInvoicePayments: false, to: "/customers" },
+    { complete: invoiceCount > 0, description: "Issue an invoice and start tracking receivables.", label: "Create your first invoice", requiredForInvoicePayments: false, to: "/invoices" },
+    { complete: vendorCount > 0, description: "Add vendors for your payable workflows.", label: "Add your first vendor", requiredForInvoicePayments: false, to: "/vendors" },
+    { complete: billCount > 0, description: "Record a bill and review the payable path.", label: "Record your first bill", requiredForInvoicePayments: false, to: "/bills" },
   ];
   const roleGuidance = [
     { label: "Owner / Admin", description: "Workspace control, team access, billing, and payout-routing decisions." },
@@ -107,7 +116,11 @@ const OnboardingChecklist = ({ businessId, businessReady, customerCount, vendorC
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#66718E]">Workspace setup</p>
           <h2 id="onboarding-checklist-title" className="mt-2 text-xl font-bold tracking-[-0.03em] text-[#0D1B2A] dark:text-foreground">Build your operating foundation</h2>
-          <p className="mt-1 max-w-xl text-sm leading-6 text-[#64748B] dark:text-muted-foreground">Follow the setup path at your pace. You can leave and resume these steps whenever you need.</p>
+          <p className="mt-1 max-w-xl text-sm leading-6 text-[#64748B] dark:text-muted-foreground">
+            {routingReady
+              ? "Your receiving account is ready for customer invoice payments. Continue through the remaining setup steps at your pace."
+              : "Follow the setup path at your pace. Connect your receiving account before sending invoices so customers can pay you."}
+          </p>
         </div>
         <div className="min-w-[112px] rounded-2xl bg-[#EEF2FF] px-3 py-2 text-center text-[#4154D8]">
           <p className="text-2xl font-black">{completedCount}/{items.length}</p>
@@ -119,11 +132,12 @@ const OnboardingChecklist = ({ businessId, businessReady, customerCount, vendorC
       </div>
       <div className="mt-5 grid gap-2 md:grid-cols-2">
         {items.map((item) => (
-          <button key={item.label} type="button" onClick={() => navigate(item.to)} className="group flex items-start gap-3 rounded-2xl border border-[#E7EAF3] bg-white px-4 py-3 text-left transition-colors hover:border-[#B9C4FF] hover:bg-[#F8F9FF] dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10">
+          <button key={item.label} type="button" onClick={() => navigate(item.to)} className={`group flex items-start gap-3 rounded-2xl border px-4 py-3 text-left transition-colors dark:bg-white/5 dark:hover:bg-white/10 ${item.requiredForInvoicePayments && !item.complete ? "border-[#AAB7FF] bg-[#F5F6FF] shadow-[0_4px_16px_rgba(91,103,247,0.10)] hover:border-[#7D8CFF] hover:bg-[#EEF1FF] dark:border-[#5B67F7]/60" : "border-[#E7EAF3] bg-white hover:border-[#B9C4FF] hover:bg-[#F8F9FF] dark:border-white/10"}`}>
             {item.complete ? <CheckCircle2 className="mt-0.5 shrink-0 text-[#16A34A]" size={19} aria-hidden="true" /> : <Circle className="mt-0.5 shrink-0 text-[#9AA5BF]" size={19} aria-hidden="true" />}
-            <span className="min-w-0 flex-1">
-              <span className={`block text-sm font-semibold ${item.complete ? "text-[#526174] line-through dark:text-muted-foreground" : "text-[#0D1B2A] dark:text-foreground"}`}>{item.label}</span>
-              <span className="mt-0.5 block text-xs leading-5 text-[#7D89A5] dark:text-muted-foreground">{item.description}</span>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className={`text-sm font-semibold ${item.complete ? "text-[#526174] line-through dark:text-muted-foreground" : "text-[#0D1B2A] dark:text-foreground"}`}>{item.label}</span>
+              {item.requiredForInvoicePayments ? <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${item.complete ? "bg-[#ECFDF3] text-[#16743B]" : "bg-[#E3E8FF] text-[#3848C7] dark:bg-[#5B67F7]/20 dark:text-[#C6CEFF]"}`}>{item.complete ? "Ready to receive payments" : "Required for invoice payments"}</span> : null}
+              <span className="mt-0.5 block w-full text-xs leading-5 text-[#7D89A5] dark:text-muted-foreground">{item.description}</span>
             </span>
             <ArrowRight className="mt-1 shrink-0 text-[#A0AAC1] transition-transform group-hover:translate-x-0.5" size={16} aria-hidden="true" />
           </button>

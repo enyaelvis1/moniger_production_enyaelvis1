@@ -124,6 +124,13 @@ const normalizePayoutErrorMessage = (message: string) => {
     return "The wallet does not have enough available balance for this payout.";
   }
 
+  if (
+    lowerCaseMessage.includes("your balance is not enough to fulfil this request") ||
+    lowerCaseMessage.includes("your balance is not enough to fulfill this request")
+  ) {
+    return "Paystack’s available transfer balance is too low to cover this payout and its fee. This is separate from your workspace funding balance. Ask a platform admin to check the connected Paystack balance or settlement before retrying.";
+  }
+
   if (lowerCaseMessage.includes("vendor needs bank details")) {
     return "Add the vendor’s bank details before paying this bill.";
   }

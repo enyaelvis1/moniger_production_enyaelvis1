@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, Loader2, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Banknote, CheckCircle2, Eye, Loader2, Pencil, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import AppLayout from "@/components/app/AppLayout";
 import DataPage from "@/components/app/DataPage";
 import { DirectorySpreadsheetTools } from "@/components/app/DirectorySpreadsheetTools";
@@ -29,6 +30,17 @@ import {
 import { createFormValidator, getFriendlyErrorMessage, ValidationRules } from "@/lib/error-handling";
 import { isValidPhoneNumber, limitPhoneInput, normalizePhoneNumber, phonePlaceholder } from "@/lib/phone";
 import { importTemplates } from "@/lib/import-templates";
+import {
+  getWorkspacePayoutErrorMessage,
+  requestWorkspaceBillPayout,
+} from "@/lib/workspace-payout-execution";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const billStatusVariant = (status: VendorDirectoryItem["bills"][number]["status"]) => {
   const variants = {
@@ -43,6 +55,12 @@ const billStatusVariant = (status: VendorDirectoryItem["bills"][number]["status"
 
 const billStatusLabel = (status: VendorDirectoryItem["bills"][number]["status"]) =>
   status.charAt(0).toUpperCase() + status.slice(1);
+
+const getPayableBills = (vendor: VendorDirectoryItem) =>
+  vendor.bills.filter(
+    (bill) =>
+      bill.amountDue > 0 && (bill.status === "unpaid" || bill.status === "overdue"),
+  );
 
 const normalizeRequiredText = (value: string) => value.replace(/\s+/g, " ").trim();
 const normalizeOptionalText = (value: string) => {
@@ -131,6 +149,7 @@ const vendorStepMeta: Record<VendorFormStep, { description: string; index: numbe
 
 const VendorsPage = () => {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const settingsQuery = useSettingsData(user?.id);
   const workspaceSubscription = useWorkspaceSubscription();
@@ -144,6 +163,8 @@ const VendorsPage = () => {
   const [tab, setTab] = useState("All");
   const [modalOpen, setModalOpen] = useState(false);
   const [detailVendorId, setDetailVendorId] = useState<string | null>(null);
+  const [payoutVendorId, setPayoutVendorId] = useState<string | null>(null);
+  const [payingBillId, setPayingBillId] = useState<string | null>(null);
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
   const [form, setForm] = useState<VendorFormState>(emptyForm);
   const [formErrors, setFormErrors] = useState<VendorFormErrors>({});
@@ -155,6 +176,19 @@ const VendorsPage = () => {
   const detailVendor = useMemo(
     () => allVendors.find((vendor) => vendor.id === detailVendorId) ?? null,
     [allVendors, detailVendorId],
+  );
+  const payoutVendor = useMemo(
+    () => allVendors.find((vendor) => vendor.id === payoutVendorId) ?? null,
+    [allVendors, payoutVendorId],
+  );
+  const payoutVendorBills = useMemo(
+    () => (payoutVendor ? getPayableBills(payoutVendor) : []),
+    [payoutVendor],
+  );
+  const payoutVendorBankReady = Boolean(
+    payoutVendor?.bankId &&
+      payoutVendor.accountNumber?.trim() &&
+      banksQuery.data?.some((bank) => bank.id === payoutVendor.bankId && bank.bank_code),
   );
   const advancedFilterDefinitions: AdvancedFilterDefinition[] = useMemo(
     () => [
@@ -517,6 +551,61 @@ const VendorsPage = () => {
     }
   };
 
+  const handlePayVendorBill = async (bill: VendorDirectoryItem["bills"][number]) => {
+    if (!businessId || !user?.id) {
+      toast({
+        title: "Unable to start payout",
+        description: "A signed-in workspace owner, admin, or accountant is required before you can pay a bill.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setPayingBillId(bill.id);
+    let payoutResult: Awaited<ReturnType<typeof requestWorkspaceBillPayout>> | null = null;
+
+    try {
+      payoutResult = await requestWorkspaceBillPayout({
+        billId: bill.id,
+        businessId,
+        idempotencyKey: `bill-${bill.id}`,
+      });
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bills", businessId] }),
+        queryClient.invalidateQueries({ queryKey: ["vendors", businessId] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-payouts", businessId] }),
+      ]);
+
+      toast({
+        title: payoutResult.payoutStatus === "pending_approval" ? "Payout needs approval" : "Payout submitted",
+        description:
+          payoutResult.payoutStatus === "pending_approval"
+            ? `${bill.billNumber} is waiting for approval before it can be submitted.`
+            : `${bill.billNumber} has been sent for payout and will update when the transfer settles.`,
+      });
+      setPayoutVendorId(null);
+    } catch (error) {
+      if (payoutResult) {
+        toast({
+          title: "Payout submitted, but records could not refresh",
+          description: `${bill.billNumber} was sent for payout. Refresh the page to check its latest status.`,
+          variant: "destructive",
+        });
+        setPayoutVendorId(null);
+        return;
+      }
+
+      toast({
+        title: "Unable to start payout",
+        description: getWorkspacePayoutErrorMessage(error, "Please try again."),
+        variant: "destructive",
+      });
+    } finally {
+      setPayingBillId(null);
+    }
+  };
+
   const currentVendorStepErrors = getVendorStepErrors(formStep);
   const currentVendorStepMessage =
     (hasTriedVendorStepAdvance ? Object.values(currentVendorStepErrors).find((value): value is string => Boolean(value)) : undefined) ??
@@ -544,7 +633,21 @@ const VendorsPage = () => {
       key: "actions",
       header: "Actions",
       render: (row: VendorDirectoryItem) => (
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 whitespace-nowrap px-2 text-xs"
+            disabled={Boolean(payingBillId) || getPayableBills(row).length === 0}
+            title={getPayableBills(row).length === 0 ? "This vendor has no outstanding bills." : undefined}
+            onClick={(event) => {
+              event.stopPropagation();
+              setPayoutVendorId(row.id);
+            }}
+          >
+            <Banknote size={14} aria-hidden="true" />
+            Pay now
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -1048,6 +1151,90 @@ const VendorsPage = () => {
           </div>
         )}
       </div>
+      <Dialog
+        open={Boolean(payoutVendor)}
+        onOpenChange={(open) => {
+          if (!open && !payingBillId) {
+            setPayoutVendorId(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Pay {payoutVendor?.businessName}</DialogTitle>
+            <DialogDescription>
+              Choose an outstanding bill. The amount due is reserved from your workspace funding balance, then sent through Paystack to this vendor’s saved bank account. Paystack must also have enough available transfer balance to cover the payout and its fee.
+            </DialogDescription>
+          </DialogHeader>
+
+          {payoutVendor && banksQuery.isLoading ? (
+            <p className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+              Checking the vendor’s saved bank details…
+            </p>
+          ) : null}
+
+          {payoutVendor && banksQuery.error ? (
+            <p className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+              We could not verify the vendor’s bank details. Refresh this page and try again.
+            </p>
+          ) : null}
+
+          {payoutVendor && !banksQuery.isLoading && !banksQuery.error && !payoutVendorBankReady ? (
+            <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+              <p>
+                Add this vendor’s account number and select a bank with a verified transfer code before paying.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPayoutVendorId(null);
+                  openEditModal(payoutVendor);
+                }}
+              >
+                Edit vendor payout details
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
+            {payoutVendorBills.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+                This vendor has no unpaid bills with an amount due.
+              </div>
+            ) : (
+              payoutVendorBills.map((bill) => (
+                <div
+                  key={bill.id}
+                  className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-foreground">Bill {bill.billNumber}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {bill.dueDate ? `Due ${bill.dueDate} · ` : "No due date · "}
+                      {billStatusLabel(bill.status)}
+                    </p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Amount due <span className="font-semibold text-foreground">{formatNaira(bill.amountDue)}</span>
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="shrink-0"
+                    disabled={!payoutVendorBankReady || Boolean(payingBillId) || banksQuery.isLoading || Boolean(banksQuery.error)}
+                    onClick={() => void handlePayVendorBill(bill)}
+                  >
+                    {payingBillId === bill.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                    {payingBillId === bill.id ? "Paying..." : "Pay now"}
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </AppLayout>
   );
 };

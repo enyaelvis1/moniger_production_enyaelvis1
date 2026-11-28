@@ -168,16 +168,19 @@ Expected result:
 
 Test steps:
 
-1. Sign in to an active Starter workspace as its owner or admin.
-2. Open `Finance -> Marketplace Routing`.
-3. Save and sync the workspace bank account with Paystack.
-4. Confirm a platform admin has configured the workspace fee rule and the routing status is ready.
-5. Create and send a new invoice, then complete a low-value checkout using the approved test method/environment.
-6. Check the Paystack transaction details and Moniger payment record for routing/settlement metadata.
+1. Sign in to a new active Starter workspace as its owner or admin, before configuring a receiving account.
+2. On `Dashboard`, confirm the onboarding checklist places `Connect your receiving account` near the start and labels it as required for invoice payments.
+3. Start an invoice and save it as a draft. Confirm the app explains that routing must be ready before sending the invoice or activating its payment link.
+4. Open `Finance -> Marketplace Routing`, then save and sync the workspace bank account with Paystack.
+5. Confirm a platform admin has configured the workspace fee rule and the routing status is ready.
+6. Send the invoice and complete a low-value checkout using the approved test method/environment.
+7. Check the Paystack transaction details and Moniger payment record for routing/settlement metadata.
 
 Expected result:
 
 - Starter owners/admins can save and sync the workspace receiving account; this is separate from record-keeping bank details on a customer profile.
+- The dashboard clearly explains that receiving-account verification and active routing are required before customers can pay invoices.
+- Draft invoices and workspace Funding wallet top-ups remain available while routing setup is incomplete.
 - The checkout routes only after both the payout destination and platform fee rule are ready. Existing completed payments are not rerouted.
 - Workspace users cannot edit Moniger fee rules.
 
@@ -272,6 +275,25 @@ Expected result:
 - The list is admin-managed, not hardcoded only.
 
 ## 3. Bills And Payments
+
+### 3.0 Pay an outstanding bill from the Vendors table
+
+Deployment note (2026-11-28): the `workspace-payout-execution` runtime error caused by a missing numeric helper was fixed and deployed as version 18. The workspace funding balance is separate from the connected Paystack transfer balance; Paystack must have enough available balance for the payout and its fee, and recently collected funds may still be settling. Before retrying, confirm the prior attempt did not create a payout or transfer, then use an approved controlled UAT payment and check both Moniger payout history and Paystack Transfers.
+
+Test steps:
+
+1. On an active workspace with an available funding balance, confirm the connected Paystack account has enough transfer balance for the bill and its fee, then open **Vendors** and choose a vendor with valid payout bank details.
+2. Confirm the vendor row shows **Pay now** when it has an unpaid or overdue bill with an amount due; vendors without outstanding bills should have the action disabled.
+3. Click **Pay now** and confirm the dialog lists only payable bills and shows each remaining amount due, including partial payments.
+4. Select a bill and submit the payout. Confirm the payout appears once in Funding history and follows the same approval and settlement flow as **Bills -> Pay now**.
+5. For a vendor with incomplete bank details, confirm the dialog explains what is missing and links to edit the vendor payout details.
+6. Repeat the controlled payout check through **Bills -> Pay now** and confirm it follows the same payout execution path.
+7. If Paystack rejects a transfer for insufficient provider balance, confirm the message identifies the Paystack transfer balance and distinguishes it from the workspace funding balance.
+
+Expected result:
+
+- The vendor shortcut always pays a specific outstanding bill using its remaining balance and existing payout safeguards.
+- No payout can be submitted from the shortcut until the vendor bank details are ready.
 
 ### 3.1 Naira symbol in bill amount
 

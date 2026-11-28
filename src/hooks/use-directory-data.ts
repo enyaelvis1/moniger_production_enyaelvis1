@@ -48,6 +48,7 @@ export type CustomerDirectoryItem = {
 
 export type VendorHistoryItem = {
   amount: number;
+  amountDue: number;
   billDate: string;
   billNumber: string;
   dueDate: string | null;
@@ -208,8 +209,11 @@ const fetchVendors = async (businessId: string): Promise<VendorDirectoryItem[]> 
   const vendorTotals = new Map<string, number>();
 
   for (const bill of (billRows ?? []) as BillRow[]) {
+    const billAmount = Number(bill.total_amount ?? 0);
+    const amountPaid = Number(bill.amount_paid ?? 0);
     const historyItem: VendorHistoryItem = {
-      amount: Number(bill.total_amount ?? 0),
+      amount: billAmount,
+      amountDue: Math.max(0, Math.round((billAmount - amountPaid) * 100) / 100),
       billDate: bill.bill_date,
       billNumber: bill.bill_number,
       dueDate: bill.due_date,
@@ -221,8 +225,7 @@ const fetchVendors = async (businessId: string): Promise<VendorDirectoryItem[]> 
     currentHistory.push(historyItem);
     billsByVendor.set(bill.vendor_id, currentHistory);
 
-    const amountPaid = Number(bill.amount_paid ?? 0);
-    const paidTotal = bill.status === "paid" ? Math.max(amountPaid, Number(bill.total_amount ?? 0)) : amountPaid;
+    const paidTotal = bill.status === "paid" ? Math.max(amountPaid, billAmount) : amountPaid;
     vendorTotals.set(bill.vendor_id, (vendorTotals.get(bill.vendor_id) ?? 0) + paidTotal);
   }
 

@@ -133,6 +133,19 @@ const json = (body: Record<string, unknown>, status = 200) =>
   });
 
 const asString = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+const asNumber = (value: unknown, fallback = 0) => {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : fallback;
+  }
+
+  if (typeof value === "string" && value.trim()) {
+    const parsedValue = Number(value);
+    return Number.isFinite(parsedValue) ? parsedValue : fallback;
+  }
+
+  return fallback;
+};
+
 const asNullableString = (value: unknown) => {
   const normalizedValue = asString(value);
   return normalizedValue || null;
