@@ -138,7 +138,7 @@ That changes the implementation priority:
 - [x] `Pay now` is wired to the payout-execution path so outgoing bill payouts now create a real payout request through the workspace wallet.
 - [x] Workspace payout history now appears on the Wallet page so payout requests can be reviewed alongside wallet funding history.
 - [x] The Bills page, workspace Settings, and vendor/bank setup screens now reflect the live wallet and payout flow.
-- [x] The Vendors table provides a `Pay now` shortcut that lets workspace users choose an outstanding bill, confirms the amount still due, and uses the same wallet-backed payout safeguards as the Bills page.
+- [x] The Bills table shows a visible `Pay now` action on each bill row, and the Vendors table provides a `Pay now` shortcut to choose an outstanding bill; both use the same wallet-backed payout safeguards.
 - [x] Payout initiation is now rate-limited to reduce accidental double-submits and payout spam.
 - [x] Fixed the `workspace-payout-execution` runtime failure caused by a missing `asNumber` helper referenced while loading workspace data; deployed the correction as version 18 to Supabase project `qfhjlqskucabzxepqbpl` on 2026-11-28. The handler now gets past that pre-provider failure; a controlled payout UAT is still needed to confirm the full provider transfer path.
 - [x] Clarified the distinction between the Moniger workspace funding ledger and Paystack's available transfer balance. The 2026-11-28 attempt had ₦400 available and ₦0 reserved in the workspace wallet, but Paystack rejected the ₦107.50 transfer for insufficient provider balance before creating a transfer reference. The UI now explains this provider-balance requirement; a successful transfer UAT remains pending.

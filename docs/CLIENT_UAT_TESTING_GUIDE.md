@@ -276,23 +276,25 @@ Expected result:
 
 ## 3. Bills And Payments
 
-### 3.0 Pay an outstanding bill from the Vendors table
+### 3.0 Pay an outstanding bill from the Bills or Vendors table
 
 Deployment note (2026-11-28): the `workspace-payout-execution` runtime error caused by a missing numeric helper was fixed and deployed as version 18. The workspace funding balance is separate from the connected Paystack transfer balance; Paystack must have enough available balance for the payout and its fee, and recently collected funds may still be settling. Before retrying, confirm the prior attempt did not create a payout or transfer, then use an approved controlled UAT payment and check both Moniger payout history and Paystack Transfers.
 
 Test steps:
 
-1. On an active workspace with an available funding balance, confirm the connected Paystack account has enough transfer balance for the bill and its fee, then open **Vendors** and choose a vendor with valid payout bank details.
-2. Confirm the vendor row shows **Pay now** when it has an unpaid or overdue bill with an amount due; vendors without outstanding bills should have the action disabled.
-3. Click **Pay now** and confirm the dialog lists only payable bills and shows each remaining amount due, including partial payments.
-4. Select a bill and submit the payout. Confirm the payout appears once in Funding history and follows the same approval and settlement flow as **Bills -> Pay now**.
-5. For a vendor with incomplete bank details, confirm the dialog explains what is missing and links to edit the vendor payout details.
-6. Repeat the controlled payout check through **Bills -> Pay now** and confirm it follows the same payout execution path.
-7. If Paystack rejects a transfer for insufficient provider balance, confirm the message identifies the Paystack transfer balance and distinguishes it from the workspace funding balance.
+1. On an active workspace with an available funding balance, confirm the connected Paystack account has enough transfer balance for the bill and its fee, then open **Bills**.
+2. Confirm an unpaid or overdue bill row has a visible **Pay now** button beside its other row actions.
+3. Click the row's **Pay now** button for an approved controlled UAT bill and confirm it follows the existing payout and approval flow.
+4. Open **Vendors** and choose a vendor with valid payout bank details. Confirm the vendor row shows **Pay now** when it has an unpaid or overdue bill with an amount due; vendors without outstanding bills should have the action disabled.
+5. Click the vendor-row **Pay now** shortcut and confirm the dialog lists only payable bills and shows each remaining amount due, including partial payments.
+6. Select a bill and submit the payout. Confirm the payout appears once in Funding history and follows the same approval and settlement flow as the Bills row action.
+7. For a vendor with incomplete bank details, confirm the dialog explains what is missing and links to edit the vendor payout details.
+8. If Paystack rejects a transfer for insufficient provider balance, confirm the message identifies the Paystack transfer balance and distinguishes it from the workspace funding balance.
 
 Expected result:
 
 - The vendor shortcut always pays a specific outstanding bill using its remaining balance and existing payout safeguards.
+- The Bills table exposes **Pay now** directly on outstanding bill rows.
 - No payout can be submitted from the shortcut until the vendor bank details are ready.
 
 ### 3.1 Naira symbol in bill amount
