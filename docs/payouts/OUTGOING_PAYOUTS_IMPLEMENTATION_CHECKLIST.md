@@ -12,6 +12,8 @@ It focuses on vendor and bill payments made **out** of a workspace, not:
 - customer invoice collection
 - marketplace routing of incoming customer payments
 
+Incoming invoice shares routed through Paystack go to the workspace's linked subaccount and are shown separately on the Wallet page. They are not funds held in the Moniger outgoing-payout wallet and cannot be withdrawn through that wallet flow.
+
 ## Current Gap
 
 Today, Moniger can do these things:
