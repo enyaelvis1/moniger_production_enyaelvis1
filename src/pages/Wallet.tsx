@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CalendarClock, CheckCircle2, Copy, Download, Landmark, Loader2, RotateCcw, X } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, CalendarClock, CheckCircle2, Copy, Download, Landmark, Loader2, RotateCcw, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import AppLayout from "@/components/app/AppLayout";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import { useLocalization } from "@/hooks/use-localization";
 import { useSettingsData, useWorkspaceWalletData } from "@/hooks/use-settings-data";
 import { useWorkspaceWalletFundingMutations, useWorkspaceWalletFundingSessions } from "@/hooks/use-wallet-funding";
 import { useWorkspacePayoutHistory } from "@/hooks/use-workspace-payouts";
+import { useRoutedInvoiceProceeds } from "@/hooks/use-routed-invoice-proceeds";
 import { useToast } from "@/hooks/use-toast";
 import { waitForUiFrame } from "@/lib/async";
 import { createExportFileName, downloadCsvFile } from "@/lib/export";
@@ -161,13 +162,14 @@ const WalletPage = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const { formatCurrency, formatDateTime } = useLocalization();
+  const { formatCurrency, formatDate, formatDateTime } = useLocalization();
   const { toast } = useToast();
   const settingsQuery = useSettingsData(user?.id);
   const businessId = settingsQuery.data?.business?.id;
   const workspaceWalletQuery = useWorkspaceWalletData(businessId);
   const walletFundingQuery = useWorkspaceWalletFundingSessions(businessId);
   const payoutHistoryQuery = useWorkspacePayoutHistory(businessId);
+  const routedInvoiceProceedsQuery = useRoutedInvoiceProceeds(businessId);
   const walletFundingMutations = useWorkspaceWalletFundingMutations(businessId);
   const [fundWorkspaceDialogOpen, setFundWorkspaceDialogOpen] = useState(false);
   const [fundAmount, setFundAmount] = useState("10000");
@@ -214,6 +216,10 @@ const WalletPage = () => {
   const parsedFundAmount = Number(fundAmount);
   const fundingHistory = useMemo(() => walletFundingQuery.data ?? [], [walletFundingQuery.data]);
   const payoutHistory = useMemo(() => payoutHistoryQuery.data ?? [], [payoutHistoryQuery.data]);
+  const routedInvoiceProceeds = useMemo(
+    () => routedInvoiceProceedsQuery.data?.paymentsThisMonth ?? [],
+    [routedInvoiceProceedsQuery.data?.paymentsThisMonth],
+  );
   const isFundingBusy = walletFundingMutations.initializeFunding.isPending;
   const fundingHistoryEmpty = walletFundingQuery.isLoading ? false : fundingHistory.length === 0;
   const payoutHistoryEmpty = payoutHistoryQuery.isLoading ? false : payoutHistory.length === 0;
@@ -532,8 +538,9 @@ const WalletPage = () => {
   const handleExportHistoryCsv = async () => {
     const hasFundingHistory = fundingHistory.length > 0;
     const hasPayoutHistory = payoutHistory.length > 0;
+    const hasRoutedInvoiceProceeds = routedInvoiceProceeds.length > 0;
 
-    if (!hasFundingHistory && !hasPayoutHistory) {
+    if (!hasFundingHistory && !hasPayoutHistory && !hasRoutedInvoiceProceeds) {
       toast({
         title: "No wallet activity yet",
         description: "Add funding or payout activity first, then export the wallet history.",
@@ -574,6 +581,19 @@ const WalletPage = () => {
             ? `${payout.recipientBankName}${payout.recipientBankCode ? ` (${payout.recipientBankCode})` : ""}`
             : "",
         })),
+        ...routedInvoiceProceeds.map((payment) => ({
+          createdAt: payment.paidOn,
+          completedAt: "",
+          counterparty: "",
+          currency: payment.currency,
+          detail: "Paystack-reported subaccount share",
+          reference: payment.reference,
+          section: "Incoming invoice proceeds (this month)",
+          status: "Paystack split recorded",
+          statusDetails: "Routed to the linked Paystack subaccount; bank settlement is handled by Paystack.",
+          amount: formatCurrency(payment.routedAmount, payment.currency),
+          bank: "",
+        })),
       ];
 
       downloadCsvFile({
@@ -596,7 +616,7 @@ const WalletPage = () => {
 
       toast({
         title: "Wallet history exported",
-        description: "Your funding and payout history CSV has been prepared for download.",
+        description: "Your funding, payout, and current-month invoice proceeds history CSV is ready.",
       });
     } catch {
       toast({
@@ -747,6 +767,87 @@ const WalletPage = () => {
             </div>
           </div>
         )}
+
+        <section className="rounded-xl border border-border bg-background p-4 shadow-sm sm:p-5" aria-labelledby="invoice-proceeds-heading">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="rounded-lg bg-emerald-50 p-2 text-emerald-700">
+                <ArrowDownToLine className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Incoming invoice proceeds</p>
+                <h3 id="invoice-proceeds-heading" className="text-base font-semibold text-foreground">
+                  Paystack-routed share this month
+                </h3>
+                <p className="text-sm text-muted-foreground">
+                  Amounts below are the subaccount shares recorded on successful invoice payments.
+                </p>
+              </div>
+            </div>
+            <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => navigate("/marketplace-routing")}>
+              Manage receiving account
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+
+          {routedInvoiceProceedsQuery.error ? (
+            <div className="mt-4 rounded-lg border border-[#F8C9C9] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B42318]">
+              We could not load routed invoice proceeds yet.
+            </div>
+          ) : (
+            <>
+              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {routedInvoiceProceedsQuery.isLoading ? (
+                  <div className="rounded-lg border border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+                    Loading routed proceeds…
+                  </div>
+                ) : routedInvoiceProceedsQuery.data?.totalsByCurrency.length ? (
+                  routedInvoiceProceedsQuery.data.totalsByCurrency.map(({ amount, currency }) => (
+                    <div key={currency} className="rounded-lg border border-border bg-card px-4 py-3">
+                      <p className="text-xs uppercase tracking-wide text-muted-foreground">Routed this month · {currency}</p>
+                      <p className="mt-2 text-lg font-semibold text-foreground">{formatCurrency(amount, currency)}</p>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-lg border border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+                    No routed invoice proceeds recorded this month.
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
+                Paystack routes these proceeds to your linked subaccount for settlement to its receiving bank. They are not held in the Moniger Funding wallet, so there is no in-app withdrawal from this proceeds total. To move the money, use your receiving bank; update the destination from Marketplace Routing when needed.
+              </div>
+
+              <div className="mt-5">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h4 className="font-medium text-foreground">Recent routed invoice payments</h4>
+                  <Badge variant="outline">
+                    {routedInvoiceProceedsQuery.isLoading ? "Loading" : `${routedInvoiceProceeds.length} this month`}
+                  </Badge>
+                </div>
+                {routedInvoiceProceeds.length ? (
+                  <div className="space-y-2">
+                    {routedInvoiceProceeds.slice(0, 8).map((payment) => (
+                      <div key={payment.id} className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 space-y-1">
+                          <p className="font-medium text-foreground">{formatCurrency(payment.routedAmount, payment.currency)} routed</p>
+                          <p className="break-all text-xs text-muted-foreground">Paystack reference {payment.reference}</p>
+                          <p className="text-xs text-muted-foreground">Invoice total {formatCurrency(payment.grossAmount, payment.currency)}</p>
+                        </div>
+                        <p className="shrink-0 text-sm text-muted-foreground">{formatDate(payment.paidOn)}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : !routedInvoiceProceedsQuery.isLoading ? (
+                  <div className="rounded-lg border border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+                    Routed invoice payments will appear here after Paystack confirms the payment and split.
+                  </div>
+                ) : null}
+              </div>
+            </>
+          )}
+        </section>
 
         <div className="rounded-xl border border-border bg-background p-4 shadow-sm sm:p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

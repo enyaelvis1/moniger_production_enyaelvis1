@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { addDays, format, formatDistanceToNow, isWithinInterval, parseISO, startOfDay, startOfMonth, subMonths } from "date-fns";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { liveOperationsQueryOptions, operationsQueryOptions } from "@/lib/query";
+import { getRoutedInvoiceSubaccountShare } from "@/lib/routed-invoice-proceeds";
 import { supabase } from "@/lib/supabase";
 
 type InvoiceInsightRow = Pick<
@@ -152,69 +153,6 @@ const readMetadataString = (metadata: Json, key: string) => {
 
   const value = metadata[key];
   return typeof value === "string" ? value : "";
-};
-
-const readMetadataNumberPath = (metadata: Json, path: string[]) => {
-  let value: unknown = metadata;
-
-  for (const key of path) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      return null;
-    }
-
-    value = (value as Record<string, unknown>)[key];
-  }
-
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-};
-
-const readMetadataStringPath = (metadata: Json, path: string[]) => {
-  let value: unknown = metadata;
-
-  for (const key of path) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      return "";
-    }
-
-    value = (value as Record<string, unknown>)[key];
-  }
-
-  return typeof value === "string" ? value : "";
-};
-
-const readRoutedSubaccountShareKobo = (metadata: Json, subaccountCode: string) => {
-  const feesSplitShare = readMetadataNumberPath(metadata, [
-    "marketplace_routing",
-    "settlement",
-    "fees_split",
-    "subaccount",
-  ]);
-  if (feesSplitShare !== null) {
-    return feesSplitShare;
-  }
-
-  let shares: unknown = metadata;
-  for (const key of ["marketplace_routing", "settlement", "split", "shares", "subaccounts"]) {
-    if (!shares || typeof shares !== "object" || Array.isArray(shares)) {
-      return null;
-    }
-    shares = (shares as Record<string, unknown>)[key];
-  }
-
-  if (!Array.isArray(shares)) {
-    return null;
-  }
-
-  const matchingShare = shares.find(
-    (share) =>
-      share &&
-      typeof share === "object" &&
-      !Array.isArray(share) &&
-      (share as Record<string, unknown>).subaccount_code === subaccountCode,
-  ) as Record<string, unknown> | undefined;
-
-  const amount = matchingShare?.amount;
-  return typeof amount === "number" && Number.isFinite(amount) ? amount : null;
 };
 
 const parseDateValue = (value: string) => parseISO(value.length === 10 ? `${value}T00:00:00` : value);
@@ -475,29 +413,12 @@ const fetchOperationsData = async (businessId: string): Promise<OperationsData> 
     return paidOn >= currentMonthStart ? sum + Number(payment.amount ?? 0) : sum;
   }, 0);
   const routedToSubaccountThisMonth = completedReceivablePayments.reduce((sum, payment) => {
-    if (
-      parseDateValue(payment.paid_on) < currentMonthStart ||
-      readMetadataString(payment.metadata, "source") !== "paystack_public_link"
-    ) {
+    if (parseDateValue(payment.paid_on) < currentMonthStart) {
       return sum;
     }
 
-    const subaccountCode = readMetadataStringPath(payment.metadata, [
-      "marketplace_routing",
-      "provider_subaccount_code",
-    ]);
-    const providerStatus = readMetadataStringPath(payment.metadata, [
-      "marketplace_routing",
-      "settlement",
-      "provider_status",
-    ]);
-    if (!subaccountCode || providerStatus !== "success") {
-      return sum;
-    }
-
-    const subaccountShareKobo = readRoutedSubaccountShareKobo(payment.metadata, subaccountCode);
-
-    return subaccountShareKobo === null ? sum : sum + subaccountShareKobo / 100;
+    const subaccountShare = getRoutedInvoiceSubaccountShare(payment.metadata);
+    return subaccountShare ? sum + subaccountShare.amountKobo / 100 : sum;
   }, 0);
   const confirmedReceivablePaymentsThisMonth = completedReceivablePayments.filter((payment) => {
     const paidOn = parseDateValue(payment.paid_on);
