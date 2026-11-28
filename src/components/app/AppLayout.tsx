@@ -71,6 +71,10 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
   const [isResendingConfirmation, setIsResendingConfirmation] = useState(false);
   const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
   const quickActionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const testAccessPlanLabel = entitlements.testAccessPlan === "business" ? "Business" : "Growth";
+  const testAccessExpiryLabel = entitlements.testAccessExpiresAt
+    ? new Date(entitlements.testAccessExpiresAt).toLocaleDateString()
+    : null;
 
   useEffect(() => {
     setFabOpen(false);
@@ -105,6 +109,15 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
               id="main-content"
               className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 pb-28 page-enter sm:px-4 md:p-6 md:pb-6"
             >
+              {entitlements.hasTestPlanAccess ? (
+                <div className="mb-4 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-violet-950 shadow-sm dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-100" role="status">
+                  <p className="font-semibold">Temporary {testAccessPlanLabel} test access is active</p>
+                  <p className="mt-1 text-sm leading-6 opacity-85">
+                    {testAccessExpiryLabel ? `This access expires ${testAccessExpiryLabel}. ` : ""}
+                    Your billing plan remains {subscription?.plan ?? "unchanged"}; this override does not create a subscription or payment.
+                  </p>
+                </div>
+              ) : null}
               {!isOnline ? (
                 <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-900 shadow-sm">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

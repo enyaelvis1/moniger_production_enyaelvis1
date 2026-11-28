@@ -57,7 +57,7 @@ const WorkspaceSubscriptionGate = ({ children, feature }: { children: ReactNode;
     );
   }
 
-  if (feature && subscription.plan === "starter" && !isWorkspaceFeatureAvailable(subscription.plan, feature)) {
+  if (feature && subscription.plan === "starter" && !entitlements.hasTestPlanAccess && !isWorkspaceFeatureAvailable(subscription.plan, feature)) {
     return (
       <WorkspaceUpgradePrompt
         businessId={subscription.businessId}

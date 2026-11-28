@@ -1680,11 +1680,22 @@ export type Database = {
           status: string
         }[]
       }
+      get_workspace_test_plan_access: {
+        Args: { p_business_id: string }
+        Returns: {
+          expires_at: string
+          plan: string
+        }[]
+      }
       has_business_role: {
         Args: {
           allowed_roles: Database["public"]["Enums"]["business_role"][]
           target_business_id: string
         }
+        Returns: boolean
+      }
+      has_workspace_test_plan_access: {
+        Args: { p_business_id: string }
         Returns: boolean
       }
       has_mfa_recovery_session: {

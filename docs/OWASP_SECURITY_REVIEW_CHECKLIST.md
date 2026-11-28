@@ -78,11 +78,24 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
   - Confirm the reset page loads successfully.
   - Confirm the URL is rewritten immediately to a clean `/reset-password` path with no auth secrets visible.
 
+### 5) Keep temporary plan testing access separate from billing
+
+- [x] Store test access outside `business_subscriptions` so it cannot create fake subscription or revenue evidence.
+- [x] Bind each override to one workspace and one authenticated user, and require active workspace membership plus a future expiry.
+- [x] Keep override rows inaccessible to browser table access; only the trusted service role can provision or revoke them.
+- [x] Enforce the same override in paid-feature RLS checks and Starter invoice/customer/vendor quota triggers.
+- [ ] Verify the intended user can use paid features, a second workspace member cannot inherit access, and expiry removes access in the linked production project.
+- Note: production checks confirm the requested owner account resolves to active Business test access through 2026-12-28 16:06 UTC while its subscription remains Starter; a separate unassigned auth identity receives no paid-feature access. Browser acceptance and another real workspace member check remain pending.
+- **Risk**
+  - A workspace-wide or client-only exception could let unrelated members or direct API calls bypass plan controls, or make test access appear as paid revenue.
+- **Test**
+  - Use the test steps in `docs/CLIENT_UAT_TESTING_GUIDE.md`, section 1.7, including a second member and an expired override.
+
 ---
 
 ## Good Signals Already Seen
 
-### 5) Keep and verify current positive controls
+### 6) Keep and verify current positive controls
 
 - [x] Login `next` redirect is normalized to internal paths only.
 - [x] Paystack webhook signature verification exists.
@@ -101,7 +114,7 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
 2. Clear reset tokens from the URL.
 3. Lock down public subscription confirmation behavior.
 4. Add browser security headers and revisit session storage strategy.
-5. Add regression tests for all remediations.
+6. Add regression tests for all remediations.
 
 ## 2026-10-02 remediation update
 

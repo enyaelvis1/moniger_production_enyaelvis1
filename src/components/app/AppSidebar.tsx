@@ -81,6 +81,8 @@ export function AppSidebar() {
       : subscription?.plan === "growth"
         ? "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-200"
         : "border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200";
+  const hasTestPlanAccess = workspaceSubscription.entitlements.hasTestPlanAccess;
+  const testPlanLabel = workspaceSubscription.entitlements.testAccessPlan === "business" ? "Business" : "Growth";
   const mainNav = [
     { title: t("navigation.dashboard"), url: "/dashboard", icon: LayoutDashboard, feature: "dashboard" as WorkspaceFeature, requiresActiveSubscription: false },
     { title: t("navigation.invoices"), url: "/invoices", icon: FileText, feature: "invoices" as WorkspaceFeature, requiresActiveSubscription: false },
@@ -192,15 +194,25 @@ export function AppSidebar() {
             <div className="min-w-0 flex-1">
               <span className="block truncate text-xs text-muted-foreground">{displayName}</span>
               {subscription && planLabel ? (
-                <Link
-                  to="/subscription"
-                  className={`mt-1 inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] font-semibold leading-none transition-colors hover:brightness-95 ${planBadgeClass}`}
-                  aria-label={`Current plan: ${planLabel}, ${planStatusLabel}. Open subscription management`}
-                >
-                  <span className="uppercase tracking-[0.08em] opacity-70">Plan</span>
-                  <span className="truncate">{planLabel}</span>
-                  <span className="opacity-70">· {planStatusLabel}</span>
-                </Link>
+                <div className="mt-1 flex flex-col items-start gap-1">
+                  <Link
+                    to="/subscription"
+                    className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-[10px] font-semibold leading-none transition-colors hover:brightness-95 ${planBadgeClass}`}
+                    aria-label={`Current billing plan: ${planLabel}, ${planStatusLabel}. Open subscription management`}
+                  >
+                    <span className="uppercase tracking-[0.08em] opacity-70">Plan</span>
+                    <span className="truncate">{planLabel}</span>
+                    <span className="opacity-70">· {planStatusLabel}</span>
+                  </Link>
+                  {hasTestPlanAccess ? (
+                    <span
+                      className="max-w-full truncate rounded-md border border-violet-300 bg-violet-50 px-2 py-1 text-[10px] font-semibold leading-none text-violet-800 dark:border-violet-700 dark:bg-violet-950/40 dark:text-violet-200"
+                      title={workspaceSubscription.entitlements.testAccessExpiresAt ?? undefined}
+                    >
+                      {testPlanLabel} test access
+                    </span>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -214,7 +226,7 @@ export function AppSidebar() {
               <SidebarMenu>
               {mainNav.map((item, index) => {
                 const active = item.url === "/team" ? isTeamView : location.pathname === item.url;
-                const starterFeatureLocked = subscription?.plan === "starter" && !isWorkspaceFeatureAvailable(subscription.plan, item.feature);
+                const starterFeatureLocked = subscription?.plan === "starter" && !hasTestPlanAccess && !isWorkspaceFeatureAvailable(subscription.plan, item.feature);
                 const disabled = starterFeatureLocked || (isWorkspaceLocked && item.requiresActiveSubscription);
                 const disabledTitle = starterFeatureLocked ? "Upgrade to Growth or Business to unlock this workspace tab" : "Complete subscription payment to unlock this workspace tab";
                 return (
@@ -266,7 +278,7 @@ export function AppSidebar() {
               <SidebarMenu>
                 {financeNav.map((item, index) => {
                   const active = location.pathname === item.url;
-                  const starterFeatureLocked = subscription?.plan === "starter" && !isWorkspaceFeatureAvailable(subscription.plan, item.feature);
+                const starterFeatureLocked = subscription?.plan === "starter" && !hasTestPlanAccess && !isWorkspaceFeatureAvailable(subscription.plan, item.feature);
                   const disabled = starterFeatureLocked || (isWorkspaceLocked && item.requiresActiveSubscription);
                   const disabledTitle = starterFeatureLocked ? "Upgrade to Growth or Business to unlock this workspace tab" : "Complete subscription payment to unlock this workspace tab";
 

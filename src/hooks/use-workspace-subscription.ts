@@ -23,15 +23,23 @@ export type WorkspaceSubscription = {
   updatedAt: string;
 };
 
+export type WorkspaceTestPlanAccess = {
+  expiresAt: string;
+  plan: "business" | "growth";
+};
+
 export type WorkspaceSubscriptionEntitlements = {
   canAccessStarterFeatures: boolean;
   canAccessPaidFeatures: boolean;
   hasConfirmedPaidSubscription: boolean;
+  hasTestPlanAccess: boolean;
   isActive: boolean;
   isCancelled: boolean;
   isExpired: boolean;
   isGracePeriod: boolean;
   isPaidPlan: boolean;
+  testAccessExpiresAt: string | null;
+  testAccessPlan: WorkspaceTestPlanAccess["plan"] | null;
 };
 
 const fetchWorkspaceSubscription = async (businessId: string): Promise<WorkspaceSubscription | null> => {
@@ -68,8 +76,26 @@ const fetchWorkspaceSubscription = async (businessId: string): Promise<Workspace
   };
 };
 
-export const getWorkspaceSubscriptionEntitlements = (subscription: WorkspaceSubscription | null, now = Date.now()): WorkspaceSubscriptionEntitlements => {
+const fetchWorkspaceTestPlanAccess = async (businessId: string): Promise<WorkspaceTestPlanAccess | null> => {
+  const { data, error } = await supabase.rpc("get_workspace_test_plan_access", { p_business_id: businessId });
+
+  if (error) {
+    throw error;
+  }
+
+  const access = data?.[0];
+  return access
+    ? { expiresAt: access.expires_at, plan: access.plan as WorkspaceTestPlanAccess["plan"] }
+    : null;
+};
+
+export const getWorkspaceSubscriptionEntitlements = (
+  subscription: WorkspaceSubscription | null,
+  now = Date.now(),
+  testPlanAccess: WorkspaceTestPlanAccess | null = null,
+): WorkspaceSubscriptionEntitlements => {
   const isPaidPlan = Boolean(subscription && subscription.plan !== "starter");
+  const hasTestPlanAccess = Boolean(testPlanAccess && new Date(testPlanAccess.expiresAt).getTime() > now);
   const hasConfirmedPaidSubscription = Boolean(
     subscription &&
     subscription.provider === "paystack" &&
@@ -93,14 +119,17 @@ export const getWorkspaceSubscriptionEntitlements = (subscription: WorkspaceSubs
   const isExpired = Boolean(subscription && (subscription.status === "expired" || renewalHasPassed));
 
   return {
-    canAccessPaidFeatures: isActive && isPaidPlan && !isCancelled,
+    canAccessPaidFeatures: isActive && ((isPaidPlan && !isCancelled) || hasTestPlanAccess),
     canAccessStarterFeatures: true,
     hasConfirmedPaidSubscription,
+    hasTestPlanAccess,
     isActive,
     isCancelled,
     isExpired,
     isGracePeriod,
     isPaidPlan,
+    testAccessExpiresAt: hasTestPlanAccess ? testPlanAccess?.expiresAt ?? null : null,
+    testAccessPlan: hasTestPlanAccess ? testPlanAccess?.plan ?? null : null,
   };
 };
 
@@ -118,7 +147,15 @@ export const useWorkspaceSubscription = () => {
     queryKey: ["workspace-subscription", businessId],
     staleTime: 60_000,
   });
+  const testPlanAccessQuery = useQuery({
+    ...financeQueryOptions,
+    enabled: Boolean(businessId) && !settingsQuery.isPending && !settingsQuery.isError,
+    queryFn: () => fetchWorkspaceTestPlanAccess(businessId as string),
+    queryKey: ["workspace-test-plan-access", businessId, session?.user.id],
+    staleTime: 30_000,
+  });
   const refetchSubscription = query.refetch;
+  const testPlanAccess = testPlanAccessQuery.data ?? null;
 
   useEffect(() => {
     const renewalAt = query.data?.nextRenewalAt;
@@ -138,7 +175,20 @@ export const useWorkspaceSubscription = () => {
     return () => window.clearTimeout(timer);
   }, [query.data?.nextRenewalAt, refetchSubscription]);
 
-  const entitlements = getWorkspaceSubscriptionEntitlements(query.data, now);
+  useEffect(() => {
+    if (!testPlanAccess) return;
+
+    const remainingMs = new Date(testPlanAccess.expiresAt).getTime() - Date.now();
+    if (remainingMs <= 0) {
+      void testPlanAccessQuery.refetch();
+      return;
+    }
+
+    const timer = window.setTimeout(() => void testPlanAccessQuery.refetch(), remainingMs + 100);
+    return () => window.clearTimeout(timer);
+  }, [testPlanAccess, testPlanAccessQuery.refetch]);
+
+  const entitlements = getWorkspaceSubscriptionEntitlements(query.data, now, testPlanAccess);
 
   return {
     ...query,
@@ -147,9 +197,10 @@ export const useWorkspaceSubscription = () => {
     workspaceError: settingsQuery.error,
     subscriptionLoading: Boolean(businessId) && query.isPending,
     subscriptionError: query.error,
-    isResolved: Boolean(businessId) && !query.isPending && !query.isError,
-    isLoading: settingsQuery.isPending || (Boolean(businessId) && query.isPending),
+    isResolved: Boolean(businessId) && !query.isPending && !query.isError && !testPlanAccessQuery.isPending,
+    isLoading: settingsQuery.isPending || (Boolean(businessId) && (query.isPending || testPlanAccessQuery.isPending)),
     subscription: query.data,
+    testPlanAccess,
     refetchWorkspace: settingsQuery.refetch,
   };
 };
