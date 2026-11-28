@@ -121,6 +121,7 @@ That changes the implementation priority:
 - [x] The workspace now has a dedicated Wallet page in the sidebar for balance visibility and funding entry.
 - [x] The dashboard now surfaces the workspace wallet balance as a summary metric.
 - [x] The dashboard separately shows the Paystack-reported subaccount share for successful routed invoice payments; this is routed proceeds, not a live bank balance or outgoing funding-wallet balance.
+- [x] The Wallet page shows month-to-date Paystack-reported invoice split allocations by currency and recent routed payments. These are not confirmed bank settlement balances, are separate from Moniger's spendable funding wallet, and cannot be withdrawn through Moniger.
 - [x] The main workspace header surfaces a compact wallet chip that links to the dedicated Wallet page.
 - [x] The main sidebar now includes dedicated Wallet and Marketplace Routing pages.
 - [x] The wallet migration has been applied to the linked Supabase project `qfhjlqskucabzxepqbpl`.
