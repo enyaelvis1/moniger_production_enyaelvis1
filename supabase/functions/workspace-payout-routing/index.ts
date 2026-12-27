@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 import {
   addOrUpdatePaystackSplitSubaccount,
   createPaystackSplit,
@@ -577,6 +578,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -634,6 +637,18 @@ Deno.serve(async (request) => {
   ) {
     return json({ error: "Unsupported payout routing action." }, 400);
   }
+
+  const invokesProvider = payload.action.includes("refresh") || payload.action.includes("upsert");
+  const rateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: user.id,
+    adminClient,
+    corsHeaders,
+    maxRequests: invokesProvider ? 10 : 60,
+    request,
+    scope: `workspace-payout-routing:${payload.action}`,
+    windowSeconds: 60,
+  });
+  if (rateLimitResponse) return rateLimitResponse;
 
   const requestedBusinessId = asNullableString(payload.businessId);
 

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 import {
   formatTemplateCurrency,
   formatTemplateDate,
@@ -617,6 +618,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 64 * 1024, request });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -666,6 +669,17 @@ Deno.serve(async (request) => {
   if (!payload.businessId || !payload.action) {
     return json({ error: "Missing delivery context." }, 400);
   }
+
+  const rateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: user.id,
+    adminClient,
+    corsHeaders,
+    maxRequests: payload.action === "team-invite" ? 5 : 20,
+    request,
+    scope: `workspace-email-delivery:${payload.action}`,
+    windowSeconds: 60,
+  });
+  if (rateLimitResponse) return rateLimitResponse;
 
   const { data: membership } = await adminClient
     .from("business_members")

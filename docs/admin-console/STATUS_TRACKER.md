@@ -136,20 +136,21 @@ What was implemented:
 - `/admin/businesses`
 - Business detail drawer or panel behavior
 - Business invoice drill-in route
-- Business actions including suspend, notices, export, and impersonation entry points
+- Business actions including suspend, notices, export, and audited read-only workspace verification
 
 What is left:
 
 - Add automated coverage for business filters, export behavior, and audit logging
-- Verify impersonation flow against the deployed environment if environment-specific launch URLs are used
+- Apply migration `20261208100000_add_admin_workspace_support_sessions.sql` and deploy the updated `admin-console` function before testing workspace verification.
 
 How to test:
 
 1. Open `/admin` and confirm metrics, charts, latest businesses, and health cards render.
 2. Open `/admin/businesses` and verify search, plan filter, status filter, and joined-date filter work.
 3. Open a business detail view and confirm business, member, invoice, and activity data load.
-4. Run suspend or restore, send notice, export, and impersonation actions from the business page.
-5. Confirm each business action creates an `audit_logs` entry.
+4. Run suspend or restore, send notice, and export actions from the business page.
+5. Start read-only workspace verification from the Users page, provide a reason, and confirm the selected user's workspace data is displayed without a user login session or mutation controls.
+6. End the session and confirm both the session start and end create `audit_logs` entries.
 
 ### Phase 4: Users, Payments, Support, Audit
 

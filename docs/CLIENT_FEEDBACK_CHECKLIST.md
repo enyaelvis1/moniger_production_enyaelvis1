@@ -669,3 +669,35 @@ For every workspace, execute the applicable feature matrix and record Pass/Fail,
 - [x] Fix the payout handler's missing numeric helper and deploy `workspace-payout-execution` version 18.
 - [x] Clarify that the Moniger workspace funding balance and Paystack's transfer balance are separate; insufficient Paystack transfer balance is now explained in the payout UI.
 - [ ] Complete a controlled successful payout UAT after the connected Paystack transfer balance can cover the payout and provider fee.
+
+## 25) Admin read-only workspace verification
+
+**Status: [ ] Implemented locally; migration and function deployment remain pending**
+
+- [x] Add a visible **Verify workspace** row action for super admins to open a selected user's workspace in a read-only verification view; disable it with an environment hint when the admin API has not returned workspace IDs.
+- [x] Require an access reason, restrict the session to one admin/user/workspace, expire it after 20 minutes, and audit session start/end.
+- [x] Show subscription, wallet totals, recent invoices/bills, contacts, team, and payments without exposing vendor bank account numbers or enabling writes.
+- [ ] Apply the migration and deploy the updated `admin-console` function before client acceptance.
+- [ ] Complete the test steps in `docs/CLIENT_UAT_TESTING_GUIDE.md` under **Admin read-only workspace verification**.
+
+## 26) Subscription price updates and active Growth access
+
+**Status: [ ] In progress — legacy-price replacement and access regression fix implemented locally; migration and hosted verification remain pending**
+
+- [x] Record that existing Paystack subscriptions keep their original provider plan price when the catalog changes. Growth is now ₦5,000/month and Business is ₦8,000/month for new or replaced subscriptions.
+- [x] Keep Paystack renewal notices on the existing rate until the owner completes replacement checkout; changing Moniger's catalog alone does not change an already-created provider plan.
+- [x] Let a workspace owner initiate a same-plan checkout when the active Paystack subscription amount differs from the current catalog. Keep the current subscription active until the new checkout is verified, then disable the old recurring subscription.
+- [x] Show the currently stored recurring amount and explain the updated price before the owner starts replacement checkout.
+- [x] Grant paid workspace access to an active Paystack subscription with a provider subscription ID, even when an older record has no legacy `last_payment_reference` value.
+- [ ] Apply the subscription checkout `repricing` constraint migration and deploy the updated `workspace-subscriptions` function.
+- [ ] Verify a legacy ₦29,000 Growth subscription can move to ₦5,000/month, the old Paystack subscription is disabled only after successful verification, and no duplicate renewal remains.
+- [ ] Verify `foxyrule@yahoo.com` can use Bills, Vendors, Reports, and Team in the active Growth workspace after refresh and re-login.
+
+### Test 26
+
+1. Use a disposable or approved test workspace with an active Growth Paystack subscription whose stored amount differs from the current Growth catalog amount.
+2. Open **Settings -> Profile -> Review subscription price** and confirm the current recurring amount and updated catalog amount are both clear.
+3. Start checkout and confirm Paystack shows the new plan amount. Cancel before payment and confirm the old subscription remains active and the old price remains recorded.
+4. Complete the approved test checkout and confirm the workspace subscription stores the new amount and Paystack plan/subscription IDs.
+5. Confirm the prior Paystack recurring subscription is disabled only after the replacement is verified. Check Paystack Subscriptions and confirm only the new recurring subscription remains active.
+6. Sign in as the Growth workspace owner, refresh and re-login, and confirm Bills, Vendors, Reports, and Team are enabled. Confirm a Starter fixture remains gated.

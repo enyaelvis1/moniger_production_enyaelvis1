@@ -55,3 +55,12 @@ verify_jwt = false
 
 [functions.workspace-payout-routing]
 verify_jwt = false
+
+[functions.workspace-payout-execution]
+verify_jwt = false
+
+[functions.workspace-wallet-funding]
+verify_jwt = false
+
+[functions.public-site-config]
+verify_jwt = false

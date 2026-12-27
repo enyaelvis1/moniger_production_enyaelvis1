@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 import { recordFinanceAuditLog } from "../_shared/finance-audit.ts";
 import { notifyFinanceUsers } from "../_shared/finance-notifications.ts";
 import { deliverPaymentReceipt } from "../_shared/payment-receipts.ts";
@@ -766,6 +767,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders: {}, maxBytes: 256 * 1024, request });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";

@@ -135,6 +135,9 @@ const getRouteMeta = (pathname: string) => {
   if (pathname.startsWith("/admin/businesses/") && pathname.endsWith("/invoices")) {
     return { breadcrumb: ["Management", "Businesses"], page: "Business Invoices" };
   }
+  if (pathname.startsWith("/admin/workspace-verification/")) {
+    return { breadcrumb: ["Management", "Users"], page: "Workspace Verification" };
+  }
 
   return routeMeta[pathname] ?? { breadcrumb: ["Overview"], page: "Dashboard" };
 };

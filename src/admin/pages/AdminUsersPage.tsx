@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { Download, Inbox, MoreVertical, Search, Shield, ShieldCheck } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Download, Eye, Inbox, MoreVertical, Search, Shield, ShieldCheck } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,6 +38,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useAdminAccess } from "@/admin/components/AdminRoute";
 import { createExportFileName, downloadCsvFile } from "@/lib/export";
 import {
   invokeAdminConsole,
@@ -67,20 +69,26 @@ const initialBulkAnnouncementState = {
   type: "info" as BulkAnnouncementType,
 };
 
+const getUserWorkspaceNames = (row: AdminUserRow) => Array.isArray(row.workspaces) ? row.workspaces : [];
+const getUserWorkspaceOptions = (row: AdminUserRow) => Array.isArray(row.workspaceOptions) ? row.workspaceOptions : [];
+
 const getWorkspaceSummary = (row: AdminUserRow) => {
-  if (row.workspaces.length === 0) {
+  const workspaces = getUserWorkspaceNames(row);
+  if (workspaces.length === 0) {
     return "No workspace";
   }
 
-  if (row.workspaces.length === 1) {
-    return row.workspaces[0];
+  if (workspaces.length === 1) {
+    return workspaces[0];
   }
 
-  return `${row.workspaces[0]} +${row.workspaces.length - 1} more`;
+  return `${workspaces[0]} +${workspaces.length - 1} more`;
 };
 
 const AdminUsersPage = () => {
+  const navigate = useNavigate();
   const { toast } = useToast();
+  const { role } = useAdminAccess();
   const isMobile = useIsMobile();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -90,7 +98,11 @@ const AdminUsersPage = () => {
   const [bulkAnnouncementOpen, setBulkAnnouncementOpen] = useState(false);
   const [bulkAnnouncement, setBulkAnnouncement] = useState(initialBulkAnnouncementState);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<AdminUserRow | null>(null);
+  const [supportTargetUser, setSupportTargetUser] = useState<AdminUserRow | null>(null);
+  const [supportBusinessId, setSupportBusinessId] = useState("");
+  const [supportReason, setSupportReason] = useState("");
   const [isDeletingUser, setIsDeletingUser] = useState(false);
+  const [isStartingSupportSession, setIsStartingSupportSession] = useState(false);
   const [isPublishingAnnouncement, setIsPublishingAnnouncement] = useState(false);
   const deferredSearch = useDeferredValue(search);
   const usersQuery = useAdminConsoleQuery<AdminUsersResponse>("users.list", { search: deferredSearch });
@@ -101,6 +113,9 @@ const AdminUsersPage = () => {
     () => (usersQuery.data?.rows ?? []).filter((row) => userFilter === "all" || (userFilter === "test" ? row.isTestUser : !row.isTestUser)),
     [userFilter, usersQuery.data?.rows],
   );
+  const supportWorkspaceMetadataMissing = role === "super_admin"
+    && filteredRows.length > 0
+    && filteredRows.some((row) => getUserWorkspaceNames(row).length > 0 && !Array.isArray(row.workspaceOptions));
   const allSelected = useMemo(
     () => filteredRows.length > 0 && filteredRows.every((row) => selectedIds.includes(row.userId)),
     [filteredRows, selectedIds],
@@ -172,13 +187,38 @@ const AdminUsersPage = () => {
     }
   };
 
+  const startWorkspaceVerification = async () => {
+    if (!supportTargetUser || !supportBusinessId || supportReason.trim().length < 12 || isStartingSupportSession) {
+      return;
+    }
+
+    setIsStartingSupportSession(true);
+    try {
+      const result = await invokeAdminConsole<{ sessionId: string }>("support.workspace.start", {
+        businessId: supportBusinessId,
+        reason: supportReason.trim(),
+        targetUserId: supportTargetUser.userId,
+      });
+      setSupportTargetUser(null);
+      navigate(`/admin/workspace-verification/${encodeURIComponent(result.sessionId)}`);
+    } catch (error) {
+      toast({
+        title: "Unable to open workspace",
+        description: error instanceof Error ? error.message : "The read-only verification session could not be started.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsStartingSupportSession(false);
+    }
+  };
+
   const exportSelected = () => {
     const rows = (usersQuery.data?.rows ?? []).filter((row) => selectedIds.includes(row.userId));
     downloadCsvFile({
       columns: [
         { header: "Email", value: (row) => row.email },
         { header: "Name", value: (row) => row.fullName ?? "" },
-        { header: "Workspace", value: (row) => row.workspaces.join(", ") },
+        { header: "Workspace", value: (row) => getUserWorkspaceNames(row).join(", ") },
         { header: "Role", value: (row) => row.role },
         { header: "Last Active", value: (row) => row.lastActive ?? "" },
         { header: "MFA", value: (row) => row.mfaEnabled ? "Enabled" : "Disabled" },
@@ -222,29 +262,81 @@ const AdminUsersPage = () => {
     }
   };
 
-  const renderUserActionMenu = (row: AdminUserRow) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/60 transition-colors hover:bg-white/10 hover:text-white"
-          aria-label={`Actions for ${row.fullName ?? row.email}`}
-        >
-          <MoreVertical size={14} aria-hidden="true" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
-        <DropdownMenuItem onClick={() => void runUserAction(row.userId, "reset_password")}>Reset password</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void runUserAction(row.userId, "revoke_sessions")}>Revoke all sessions</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void runUserAction(row.userId, row.status === "suspended" ? "unsuspend" : "suspend")}>
-          {row.status === "suspended" ? "Restore user" : "Suspend user"}
-        </DropdownMenuItem>
-        <DropdownMenuItem className="text-red-400 focus:text-red-300" onClick={() => setPendingDeleteUser(row)}>
-          Delete user
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+  const openWorkspaceVerification = (row: AdminUserRow) => {
+    const workspace = getUserWorkspaceOptions(row)[0];
+    if (!workspace) return;
+    setSupportTargetUser(row);
+    setSupportBusinessId(workspace.businessId);
+    setSupportReason("");
+  };
+
+  const renderWorkspaceVerificationButton = (row: AdminUserRow) => {
+    if (role !== "super_admin" || getUserWorkspaceNames(row).length === 0) return null;
+
+    const workspaceOptions = getUserWorkspaceOptions(row);
+    const hasWorkspaceMetadata = Array.isArray(row.workspaceOptions);
+    const isAvailable = workspaceOptions.length > 0;
+    return (
+      <AdminGhostButton
+        disabled={!isAvailable}
+        title={isAvailable
+          ? "Open an audited, read-only workspace verification."
+          : hasWorkspaceMetadata
+            ? "This user has no active workspace access to verify."
+            : "Deploy the updated admin-console function to this environment, then refresh."}
+        aria-label={`Verify workspace for ${row.fullName ?? row.email}`}
+        onClick={() => openWorkspaceVerification(row)}
+      >
+        <Eye size={14} aria-hidden="true" />
+        Verify workspace
+      </AdminGhostButton>
+    );
+  };
+
+  const renderUserActionMenu = (row: AdminUserRow) => {
+    const workspaceOptions = getUserWorkspaceOptions(row);
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/60 transition-colors hover:bg-white/10 hover:text-white"
+            aria-label={`Actions for ${row.fullName ?? row.email}`}
+          >
+            <MoreVertical size={14} aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          {role === "super_admin" && getUserWorkspaceNames(row).length > 0 ? (
+            workspaceOptions.length > 0 ? (
+              <DropdownMenuItem onClick={() => openWorkspaceVerification(row)}>
+                <Eye size={14} aria-hidden="true" />
+                Verify workspace (read-only)
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                disabled
+                title={Array.isArray(row.workspaceOptions)
+                  ? "This user has no active workspace access to verify."
+                  : "Deploy the updated admin-console function to this environment, then refresh."}
+              >
+                <Eye size={14} aria-hidden="true" />
+                {Array.isArray(row.workspaceOptions) ? "No active workspace access" : "Workspace access unavailable"}
+              </DropdownMenuItem>
+            )
+          ) : null}
+          <DropdownMenuItem onClick={() => void runUserAction(row.userId, "reset_password")}>Reset password</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void runUserAction(row.userId, "revoke_sessions")}>Revoke all sessions</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void runUserAction(row.userId, row.status === "suspended" ? "unsuspend" : "suspend")}>
+            {row.status === "suspended" ? "Restore user" : "Suspend user"}
+          </DropdownMenuItem>
+          <DropdownMenuItem className="text-red-400 focus:text-red-300" onClick={() => setPendingDeleteUser(row)}>
+            Delete user
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -252,6 +344,12 @@ const AdminUsersPage = () => {
         title="Users"
         subtitle="People across all workspaces, including security posture and recent activity."
       />
+
+      {supportWorkspaceMetadataMissing ? (
+        <div role="status" className="rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+          The admin API has not returned workspace identifiers. “Verify workspace” is disabled until the updated <code>admin-console</code> function is deployed to this environment and the page is refreshed.
+        </div>
+      ) : null}
 
       <AdminToolbar>
         <div className="relative w-full flex-1 sm:min-w-[240px]">
@@ -358,7 +456,10 @@ const AdminUsersPage = () => {
                     <p className="text-xs text-white/35">{row.email}</p>
                       {row.isTestUser ? <AdminBadge tone="warning">Test user</AdminBadge> : null}
                     </div>
-                    {renderUserActionMenu(row)}
+                    <div className="flex items-center gap-2">
+                      {renderWorkspaceVerificationButton(row)}
+                      {renderUserActionMenu(row)}
+                    </div>
                   </div>
 
                   <div className="mt-2 grid gap-1.5 text-xs text-white/40">
@@ -415,7 +516,7 @@ const AdminUsersPage = () => {
                   <td className="px-3 py-3 align-top sm:px-4">
                     <div className="space-y-1">
                       <p>{getWorkspaceSummary(row)}</p>
-                      <p className="text-xs text-white/35">{row.workspaces.length} workspace{row.workspaces.length === 1 ? "" : "s"}</p>
+                      <p className="text-xs text-white/35">{getUserWorkspaceNames(row).length} workspace{getUserWorkspaceNames(row).length === 1 ? "" : "s"}</p>
                     </div>
                   </td>
                   <td className="hidden px-3 py-3 align-top text-white/45 lg:table-cell sm:px-4">{formatAdminRelativeTime(row.lastActive)}</td>
@@ -426,7 +527,8 @@ const AdminUsersPage = () => {
                     </AdminBadge>
                   </td>
                   <td className="px-3 py-3 text-right align-top sm:px-4">
-                    <div className="flex justify-end">
+                    <div className="flex justify-end gap-2">
+                      {renderWorkspaceVerificationButton(row)}
                       {renderUserActionMenu(row)}
                     </div>
                   </td>
@@ -506,6 +608,63 @@ const AdminUsersPage = () => {
               className="bg-[#3B82F6] text-white hover:bg-[#2563EB]"
             >
               Publish now
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(supportTargetUser)} onOpenChange={(open) => !open && !isStartingSupportSession && setSupportTargetUser(null)}>
+        <DialogContent className="border-white/10 bg-[#161E2E] text-[#F1F5F9]">
+          <DialogHeader>
+            <DialogTitle>Open a read-only workspace verification</DialogTitle>
+            <DialogDescription className="text-white/50">
+              Your admin account stays signed in. You can inspect workspace records for up to 20 minutes; edits, payments, and payouts are unavailable. This access is audited.
+            </DialogDescription>
+          </DialogHeader>
+
+          {supportTargetUser ? (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-white/10 bg-[#0F1621] p-3 text-sm">
+                <p className="font-medium text-white">{supportTargetUser.fullName ?? supportTargetUser.email}</p>
+                <p className="mt-1 text-xs text-white/45">{supportTargetUser.email}</p>
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="support-workspace" className="text-sm font-medium text-white/75">Workspace</label>
+                <Select value={supportBusinessId} onValueChange={setSupportBusinessId}>
+                  <SelectTrigger id="support-workspace" className="border-white/10 bg-[#0F1621] text-white">
+                    <SelectValue placeholder="Choose a workspace" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {getUserWorkspaceOptions(supportTargetUser).map((workspace) => (
+                      <SelectItem key={workspace.businessId} value={workspace.businessId}>{workspace.businessName}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="support-reason" className="text-sm font-medium text-white/75">Verification reason</label>
+                <Textarea
+                  id="support-reason"
+                  value={supportReason}
+                  onChange={(event) => setSupportReason(event.target.value.slice(0, 500))}
+                  placeholder="Describe the support or verification request..."
+                  className="min-h-[96px] border-white/10 bg-[#0F1621] text-white placeholder:text-white/30"
+                />
+                <p className="text-xs text-white/40">Enter at least 12 characters. {supportReason.trim().length}/500</p>
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setSupportTargetUser(null)} disabled={isStartingSupportSession} className="border border-white/10 bg-white/5 text-white hover:bg-white/10">
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void startWorkspaceVerification()}
+              disabled={!supportBusinessId || supportReason.trim().length < 12 || isStartingSupportSession}
+              className="bg-[#3B82F6] text-white hover:bg-[#2563EB]"
+            >
+              {isStartingSupportSession ? "Opening..." : "Start verification"}
             </Button>
           </DialogFooter>
         </DialogContent>

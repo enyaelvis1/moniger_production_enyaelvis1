@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 import { getConfiguredAppBaseUrl } from "../_shared/app-base-url.ts";
 import { formatTemplateDate, normalizeTemplateLanguage, normalizeTemplateLocale, translateTemplate } from "../_shared/localization.ts";
 
@@ -191,6 +192,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 8 * 1024, request });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -224,6 +227,16 @@ Deno.serve(async (request) => {
       persistSession: false,
     },
   });
+  const rateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: "cron",
+    adminClient,
+    corsHeaders,
+    maxRequests: 2,
+    request,
+    scope: "workspace-digest-automation",
+    windowSeconds: 60,
+  });
+  if (rateLimitResponse) return rateLimitResponse;
 
   const appBaseUrl = getAppBaseUrl();
   const now = new Date();

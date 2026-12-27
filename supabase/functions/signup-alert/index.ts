@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 import { renderBrandedEmail } from "../_shared/branded-email.ts";
 import { buildSignupAlertSignaturePayload, isSignupAlertTimestampFresh, isValidSignupAlertUserId, verifySignupAlertSignature } from "../_shared/signup-alert-auth.ts";
 import { buildSignupAlertContext, buildSignupDeliveryUpdate, isDuplicateSignupAlertError } from "../_shared/signup-alert.ts";
@@ -19,6 +20,8 @@ const sendEmail = async ({ fromAddress, html, recipients, resendApiKey, subject,
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request });
+  if (bodyLimitResponse) return bodyLimitResponse;
   const configuredSecret = Deno.env.get("SIGNUP_ALERT_INTERNAL_SECRET")?.trim() ?? "";
   const providedSecret = request.headers.get("x-signup-alert-secret")?.trim() ?? "";
   if (!configuredSecret || !providedSecret || providedSecret !== configuredSecret) {

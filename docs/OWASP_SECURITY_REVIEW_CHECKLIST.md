@@ -95,13 +95,35 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
 
 ## Good Signals Already Seen
 
-### 6) Keep and verify current positive controls
+### 6) Keep admin workspace verification read-only and auditable
+
+- [x] Require a `super_admin` role in the server-side `admin-console` handler for session start, snapshot reads, and session end.
+- [x] Enforce the admin MFA assurance level on the server for support-session requests when a verified factor is enrolled; preserve the existing active recovery-session exception.
+- [x] Require a 12–500 character reason, bind the session to the initiating admin, one target user, and one workspace, and expire it after 20 minutes.
+- [x] Keep session records unavailable to `anon` and `authenticated` database clients; only the service-role admin function can access them.
+- [x] Return a fixed allowlist of workspace fields and omit vendor bank account numbers, credentials, and provider secrets.
+- [x] Keep workspace mutations and provider/financial actions outside the support view; the admin's own identity and role remain unchanged.
+- [x] Record session start and end with actor, target, workspace, reason, and session ID in the workspace audit log.
+- [ ] Apply the migration and deploy the function, then verify with a super admin and a non-super-admin in a non-production or approved test environment.
+- **Risk**
+  - An unscoped or write-capable support session could expose customer information or move money under a user's identity.
+- **Test**
+  - Confirm a super admin can start a session only after selecting a workspace and entering a reason.
+  - Confirm the session expires after 20 minutes and another admin cannot reuse its URL.
+  - Confirm direct browser access to the session table is denied and support APIs reject non-super-admins.
+  - Confirm admins with an enrolled authenticator must satisfy MFA server-side, while the active recovery-session path remains available.
+  - Confirm the view exposes no bank account numbers and no edit, payment, or payout action.
+  - Confirm start and end records contain the admin, target user, business, reason, and session ID.
+
+### 7) Keep and verify current positive controls
 
 - [x] Login `next` redirect is normalized to internal paths only.
 - [x] Paystack webhook signature verification exists.
 - [x] Password reset endpoint rate limiting exists.
 - [x] Unknown-email handling on password reset is neutralized.
-- [ ] Add broader automated regression coverage for the remaining security fixes above once implemented.
+- [x] Add a shared atomic Edge Function rate-limit RPC and enforce action/user/IP limits on public read, payment, email, admin, subscription, wallet, routing, and cron handlers.
+- [x] Bound declared request body size on sensitive JSON handlers and restrict public site config to POST/OPTIONS.
+- [ ] Apply the rate-limit migration and run per-function negative, abuse, and concurrency tests against disposable/staging fixtures.
 - [x] Add regression coverage for session-storage auth persistence.
 - [x] Add regression coverage for reset-token URL scrubbing.
 - [x] Add regression coverage for the signed-out public subscription confirmation path.
@@ -129,6 +151,7 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
 - [x] Notification links are validated at client and database write boundaries; wallet ledger rows are immutable to clients and corrections require compensating entries.
 - [x] Signup alerts use signed, short-lived, one-time requests with generic unauthenticated responses and per-IP/per-user rate limiting.
 - [x] Financial mutation triggers enforce authorized actors, workspace ownership, wallet currency, positive amounts, idempotency keys, source-event metadata, and legal payout transitions.
+- [x] Edge Function config explicitly disables gateway JWT only for endpoints that validate their own user, webhook, or cron credentials, plus intentionally public read routes. The payout executor cron path can now reach its x-cron-secret validation.
 - [ ] Add the remaining two-workspace authorization, storage, public-function abuse, and provider replay matrices against disposable/staging fixtures before production release.
 
 The remaining unchecked items require authenticated multi-workspace data, storage objects, or provider-side payment fixtures. They are intentionally not executed against the linked production project by default because the repository verification scripts create records and payment side effects.

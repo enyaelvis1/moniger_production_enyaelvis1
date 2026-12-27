@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 import { getAppBaseUrl } from "../_shared/paystack-subscriptions.ts";
 import { verifyPaystackTransaction } from "../_shared/paystack.ts";
 
@@ -350,6 +351,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -403,6 +406,17 @@ Deno.serve(async (request) => {
   if (payload.action !== "self.initialize-topup" && payload.action !== "self.verify-topup") {
     return json({ error: "Unsupported wallet funding action." }, 400);
   }
+
+  const rateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: user.id,
+    adminClient,
+    corsHeaders,
+    maxRequests: payload.action === "self.initialize-topup" ? 5 : 20,
+    request,
+    scope: `workspace-wallet-funding:${payload.action}`,
+    windowSeconds: 60,
+  });
+  if (rateLimitResponse) return rateLimitResponse;
 
   const requestedBusinessId = payload.action === "self.initialize-topup" ? asString(payload.businessId) : "";
   const payerEmail = asNullableString(user.email)?.toLowerCase() ?? "";

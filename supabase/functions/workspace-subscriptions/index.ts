@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 import { verifyPaystackTransaction } from "../_shared/paystack.ts";
 import {
   createSubscriptionCheckoutReference,
@@ -151,19 +152,23 @@ const isManagedPaystackSubscription = (subscription: ExistingSubscriptionRow | n
   subscription.status !== "paused";
 
 const getCheckoutSwitchKind = ({
+  amount,
   billingCycle,
   existingSubscription,
   plan,
 }: {
+  amount: number;
   billingCycle: ManagedSubscriptionBillingCycle;
   existingSubscription: ExistingSubscriptionRow | null | undefined;
   plan: ManagedSubscriptionPlan;
 }): ManagedSubscriptionSwitchKind =>
   getManagedSubscriptionSwitchKind({
+    currentAmount: isManagedPaystackSubscription(existingSubscription) ? existingSubscription?.amount : null,
     currentBillingCycle: isManagedPaystackSubscription(existingSubscription)
       ? normalizeBillingCycle(existingSubscription?.billing_cycle)
       : null,
     currentPlan: isManagedPaystackSubscription(existingSubscription) ? normalizePlan(existingSubscription?.plan) : null,
+    nextAmount: amount,
     nextBillingCycle: billingCycle,
     nextPlan: plan,
   });
@@ -724,6 +729,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -759,6 +766,16 @@ Deno.serve(async (request) => {
   ) {
     return json({ error: "Unsupported workspace subscription action." }, 400);
   }
+
+  const ipRateLimitResponse = await enforceEdgeRateLimit({
+    adminClient,
+    corsHeaders,
+    maxRequests: 30,
+    request,
+    scope: `workspace-subscriptions:ip:${payload.action}`,
+    windowSeconds: 60,
+  });
+  if (ipRateLimitResponse) return ipRateLimitResponse;
 
   if (payload.action === "public.confirmation-status") {
     const reference = asNullableString(payload.reference);
@@ -852,6 +869,17 @@ Deno.serve(async (request) => {
   if (!user) {
     return json({ error: "The workspace subscription account could not be resolved." }, 401);
   }
+
+  const userRateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: user.id,
+    adminClient,
+    corsHeaders,
+    maxRequests: payload.action === "self.initialize-checkout" || payload.action === "public.initialize-signup-checkout" ? 5 : 20,
+    request,
+    scope: `workspace-subscriptions:user:${payload.action}`,
+    windowSeconds: 60,
+  });
+  if (userRateLimitResponse) return userRateLimitResponse;
 
   const requestedBusinessId = asNullableString(payload.businessId);
 
@@ -1065,6 +1093,7 @@ Deno.serve(async (request) => {
       }
 
       const switchKind = getCheckoutSwitchKind({
+        amount,
         billingCycle,
         existingSubscription,
         plan,
