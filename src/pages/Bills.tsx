@@ -1154,6 +1154,23 @@ const BillsPage = () => {
       render: (row: BillRecord) => (
         <div className="flex items-center gap-1">
           <Button
+            size="sm"
+            className="h-7 gap-1.5 px-2 text-xs"
+            onClick={(event) => {
+              event.stopPropagation();
+              void handlePayNow(row);
+            }}
+            disabled={row.status === "paid" || payingBillId === row.id}
+          >
+            {payingBillId === row.id ? (
+              <Loader2
+                className="h-3.5 w-3.5 animate-spin"
+                aria-hidden="true"
+              />
+            ) : null}
+            {payingBillId === row.id ? "Paying..." : "Pay now"}
+          </Button>
+          <Button
             variant="ghost"
             size="icon"
             className="h-7 w-7"
@@ -1190,12 +1207,6 @@ const BillsPage = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() => void handlePayNow(row)}
-                disabled={row.status === "paid" || payingBillId === row.id}
-              >
-                {payingBillId === row.id ? "Paying..." : "Pay now"}
-              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => void handleSchedulePayment(row)}
                 disabled={
