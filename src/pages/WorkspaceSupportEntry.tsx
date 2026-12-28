@@ -77,8 +77,9 @@ const WorkspaceSupportEntry = () => {
       } catch (error) {
         await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
         setFailed(true);
-        setMessage(error instanceof Error ? error.message : "The workspace session could not be established.");
-        opener.postMessage({ error: "The workspace session could not be established.", nonce, type: "MONIGER_SUPPORT_SESSION_FAILED" }, window.location.origin);
+        const errorMessage = error instanceof Error ? error.message.slice(0, 240) : "The workspace session could not be established.";
+        setMessage(errorMessage);
+        opener.postMessage({ error: errorMessage, nonce, type: "MONIGER_SUPPORT_SESSION_FAILED" }, window.location.origin);
       }
     };
 

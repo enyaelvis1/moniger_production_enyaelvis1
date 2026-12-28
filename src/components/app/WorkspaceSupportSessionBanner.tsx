@@ -66,8 +66,12 @@ const WorkspaceSupportSessionBanner = () => {
         body: { action: "status", sessionId: context.sessionId },
       });
       if (!active) return;
-      if (error || !data?.active) {
-        await leaveSupportSession("Workspace support access has ended or could not be confirmed. This tab has been signed out.", false);
+      if (error) {
+        await leaveSupportSession("Workspace support access has ended or could not be confirmed. This tab has been signed out.", true);
+        return;
+      }
+      if (!data?.active) {
+        await leaveSupportSession("Workspace support access has ended. This tab has been signed out.", true);
         return;
       }
       setValidated(true);

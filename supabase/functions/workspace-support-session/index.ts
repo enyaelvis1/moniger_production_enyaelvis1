@@ -74,30 +74,39 @@ Deno.serve(async (request) => {
     .maybeSingle();
   if (sessionResponse.error) return json({ error: "Could not verify the support session." }, 503);
   const session = sessionResponse.data;
-  if (!session || session.ended_at) return json({ active: false, error: "This support session has ended." }, 410);
-  if (new Date(asString(session.expires_at)).getTime() <= Date.now()) return json({ active: false, error: "This support session has expired." }, 410);
+  if (!session) return json({ active: false, error: "This support session has ended." }, 410);
 
   if (action === "end") {
-    const endedAt = new Date().toISOString();
-    const updateResponse = await adminClient
-      .from("admin_workspace_support_sessions")
-      .update({ ended_at: endedAt })
-      .eq("id", sessionId)
-      .eq("admin_user_id", claims.adminUserId)
-      .eq("target_user_id", claims.targetUserId)
-      .is("ended_at", null);
-    if (updateResponse.error) return json({ error: "Could not end the support session." }, 503);
-    await adminClient.from("audit_logs").insert({
-      action: "admin_workspace_support_ended_by_admin",
-      actor_user_id: claims.adminUserId,
-      business_id: session.business_id,
-      detail: { admin_action: true, support_session_id: sessionId, target_user_id: claims.targetUserId },
-      entity_id: sessionId,
-      entity_type: "admin_workspace_support_session",
-      summary: "Admin ended the read-only workspace support session",
-    });
+    const endedAt = session.ended_at ?? new Date().toISOString();
+    if (!session.ended_at) {
+      const updateResponse = await adminClient
+        .from("admin_workspace_support_sessions")
+        .update({ ended_at: endedAt })
+        .eq("id", sessionId)
+        .eq("admin_user_id", claims.adminUserId)
+        .eq("target_user_id", claims.targetUserId)
+        .is("ended_at", null);
+      if (updateResponse.error) return json({ error: "Could not end the support session." }, 503);
+      await adminClient.from("audit_logs").insert({
+        action: "admin_workspace_support_ended_by_admin",
+        actor_user_id: claims.adminUserId,
+        business_id: session.business_id,
+        detail: { admin_action: true, support_session_id: sessionId, target_user_id: claims.targetUserId },
+        entity_id: sessionId,
+        entity_type: "admin_workspace_support_session",
+        summary: "Admin ended the read-only workspace support session",
+      });
+    }
+
+    const accessToken = (authorization ?? "").replace(/^Bearer\s+/i, "").trim();
+    if (accessToken) {
+      await adminClient.auth.admin.signOut(accessToken, "local").catch(() => undefined);
+    }
     return json({ active: false, endedAt });
   }
+
+  if (session.ended_at) return json({ active: false, error: "This support session has ended." }, 410);
+  if (new Date(asString(session.expires_at)).getTime() <= Date.now()) return json({ active: false, error: "This support session has expired." }, 410);
 
   const viewedResponse = await adminClient
     .from("admin_workspace_support_sessions")
