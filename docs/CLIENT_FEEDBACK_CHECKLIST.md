@@ -642,7 +642,7 @@ For every workspace, execute the applicable feature matrix and record Pass/Fail,
 
 ## 23) Paid subscription access and renewal reminders
 
-**Status: [ ] In progress — local implementation added; local migration and email-provider acceptance remain pending**
+**Status: [ ] Deployed — provider email acceptance remains pending**
 
 - [x] Keep Starter workspaces available without paid checkout.
 - [x] Lock Growth and Business workspace operations until the subscription is active; retain Dashboard and Workspace Settings for renewal.
@@ -650,9 +650,9 @@ For every workspace, execute the applicable feature matrix and record Pass/Fail,
 - [x] Add an explicit `expired` subscription state after an unpaid renewal date passes.
 - [x] Add idempotent owner reminders approximately 14 days and 48 hours before renewal.
 - [x] Add an expiry email and audit-friendly delivery records.
-- [ ] Configure the production cron secret and Resend secrets.
+- [x] Confirm the production cron and Resend secret names are configured in the linked Supabase project.
 - [ ] Run local/provider email acceptance for reminder, retry, and expiry paths.
-- [ ] Apply the migration and deploy the function only after release approval.
+- [x] Confirm the required migrations are applied and `subscription-renewal-automation` is deployed. Production email acceptance remains open.
 
 ### Test 23
 
@@ -673,24 +673,24 @@ For every workspace, execute the applicable feature matrix and record Pass/Fail,
 
 ## 25) Admin read-only workspace verification
 
-**Status: [ ] Implemented locally; migration and function deployment remain pending**
+**Status: [ ] Deployed; authenticated workspace-verification UAT remains pending**
 
 - [x] Add a visible **Verify workspace** row action for super admins to open a selected user's workspace in a read-only verification view; disable it with an environment hint when the admin API has not returned workspace IDs.
 - [x] Require an access reason, restrict the session to one admin/user/workspace, expire it after 20 minutes, and audit session start/end.
 - [x] Show subscription, wallet totals, recent invoices/bills, contacts, team, and payments without exposing vendor bank account numbers or enabling writes.
-- [ ] Apply the migration and deploy the updated `admin-console` function before client acceptance.
+- [x] Confirm migration `20261208100000_add_admin_workspace_support_sessions.sql` is applied and `admin-console` version 41 is deployed.
 - [ ] Complete the test steps in `docs/CLIENT_UAT_TESTING_GUIDE.md` under **Admin read-only workspace verification**.
 
 ## 26) Subscription price updates and active Growth access
 
-**Status: [ ] In progress — legacy-price replacement and access regression fix implemented locally; migration and hosted verification remain pending**
+**Status: [ ] Deployed — legacy subscription and access UAT remain pending**
 
 - [x] Record that existing Paystack subscriptions keep their original provider plan price when the catalog changes. Growth is now ₦5,000/month and Business is ₦8,000/month for new or replaced subscriptions.
 - [x] Keep Paystack renewal notices on the existing rate until the owner completes replacement checkout; changing Moniger's catalog alone does not change an already-created provider plan.
 - [x] Let a workspace owner initiate a same-plan checkout when the active Paystack subscription amount differs from the current catalog. Keep the current subscription active until the new checkout is verified, then disable the old recurring subscription.
 - [x] Show the currently stored recurring amount and explain the updated price before the owner starts replacement checkout.
 - [x] Grant paid workspace access to an active Paystack subscription with a provider subscription ID, even when an older record has no legacy `last_payment_reference` value.
-- [ ] Apply the subscription checkout `repricing` constraint migration and deploy the updated `workspace-subscriptions` function.
+- [x] Confirm migration `20261227120000_allow_subscription_repricing.sql` is applied and `workspace-subscriptions` version 27 is deployed.
 - [ ] Verify a legacy ₦29,000 Growth subscription can move to ₦5,000/month, the old Paystack subscription is disabled only after successful verification, and no duplicate renewal remains.
 - [ ] Verify `foxyrule@yahoo.com` can use Bills, Vendors, Reports, and Team in the active Growth workspace after refresh and re-login.
 
