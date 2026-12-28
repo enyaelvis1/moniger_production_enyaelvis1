@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 const AppHeader = ({ pageTitle }: { pageTitle: string }) => {
-  const { user, signOut } = useAuth();
+  const { isAdminWorkspaceSupport, user, signOut } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { formatCurrency, t } = useLocalization();
   const settingsQuery = useSettingsData(user?.id);
@@ -68,7 +68,7 @@ const AppHeader = ({ pageTitle }: { pageTitle: string }) => {
         <h1 className="min-w-0 truncate text-base font-bold text-[#0D1B2A] dark:text-primary sm:text-lg md:text-2xl">
           {pageTitle}
         </h1>
-        {settingsQuery.data?.workspaces && settingsQuery.data.workspaces.length > 1 ? (
+        {!isAdminWorkspaceSupport && settingsQuery.data?.workspaces && settingsQuery.data.workspaces.length > 1 ? (
           <>
             <label className="sr-only" htmlFor="mobile-workspace-selector">Switch workspace</label>
             <select

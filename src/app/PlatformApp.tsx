@@ -24,6 +24,7 @@ const SettingsPage = lazyWithReload(() => import("../pages/Settings.tsx"));
 const SubscriptionManagementPage = lazyWithReload(() => import("../pages/SubscriptionManagement.tsx"));
 const TeamPage = lazyWithReload(() => import("../pages/Team.tsx"));
 const NotFound = lazyWithReload(() => import("../pages/NotFound.tsx"));
+const WorkspaceSupportEntry = lazyWithReload(() => import("../pages/WorkspaceSupportEntry.tsx"));
 
 const PlatformApp = () => (
   <AppProviders>
@@ -32,6 +33,7 @@ const PlatformApp = () => (
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/accept-invite" element={<AcceptInvitePage />} />
+        <Route path="/support/workspace-entry" element={<WorkspaceSupportEntry />} />
         <Route path="/dashboard" element={<ProtectedRoute><WorkspaceSubscriptionGate feature="dashboard"><Dashboard /></WorkspaceSubscriptionGate></ProtectedRoute>} />
         <Route path="/wallet" element={<ProtectedRoute><WorkspaceSubscriptionGate feature="funding"><WalletPage /></WorkspaceSubscriptionGate></ProtectedRoute>} />
         <Route path="/wallet/confirmed" element={<ProtectedRoute><WalletFundingConfirmedPage /></ProtectedRoute>} />

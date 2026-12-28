@@ -26,7 +26,7 @@ export const useAdminAccess = () => {
 };
 
 const AdminRoute = () => {
-  const { isMfaRequired, loading, mfaLoading, session } = useAuth();
+  const { isAdminWorkspaceSupport, isMfaRequired, loading, mfaLoading, session } = useAuth();
   const location = useLocation();
   const [adminAccess, setAdminAccess] = useState<AdminAccess | null>(null);
   const [adminLoading, setAdminLoading] = useState(true);
@@ -88,6 +88,10 @@ const AdminRoute = () => {
   if (!session) {
     const nextPath = `${location.pathname}${location.search}`;
     return <Navigate to={`/login?next=${encodeURIComponent(nextPath)}`} replace />;
+  }
+
+  if (isAdminWorkspaceSupport) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   if (isMfaRequired) {

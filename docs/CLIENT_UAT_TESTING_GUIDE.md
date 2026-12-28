@@ -398,6 +398,25 @@ Expected result:
 
 - Admin changes to the bank list affect the vendor selection list correctly.
 
+### 4.4 Admin workspace support session
+
+Test steps:
+
+1. Sign in as a Super Admin with MFA completed when enrolled, then open `Admin -> Users` or `Admin -> Businesses`.
+2. Choose an owner or active workspace member, select the workspace, enter a support reason of at least 12 characters, and choose `Open as user`.
+3. Confirm a separate tab opens in the Moniger workspace, the admin tab remains signed in, and a clear read-only support banner identifies the admin, user, workspace, reason, and expiry.
+4. Navigate the user's dashboard and read-only workspace pages, including invoices, bills, vendors, and reports.
+5. Attempt a harmless database write through a normal workspace action and confirm the UI blocks it or the server returns a permission error. Do not submit a payment, payout, email, or other live financial action.
+6. End the support session and confirm the support tab signs out. Confirm a reload or further query cannot read workspace data after ending the session.
+7. Repeat with a non-Super Admin and confirm the server denies session start. Confirm access to another workspace and to an inactive member is denied.
+
+Expected result:
+
+- The support session opens the real workspace UI as the selected owner/member without changing the admin tab's authentication.
+- Reads are limited to the selected workspace and session. Writes, payouts, payments, email actions, and private Storage objects remain unavailable.
+- The session ends immediately from the admin action and expires automatically after 20 minutes.
+- Start, end, and failed-start events are audit logged with the admin, target, workspace, reason, and support session ID.
+
 ## 5. Workspace Subscription And Payment Confirmation Flows
 
 ### 5.1 Marketplace payout destination and Paystack subaccount creation
@@ -422,6 +441,24 @@ Expected result:
 - A Paystack subaccount code should be visible once sync succeeds.
 - After Paystack verification, `Check Paystack verification` refreshes status with a read-only Paystack request and shows whether invoice routing is ready.
 - Starter workspaces can configure their receiving account too.
+
+### 5.2 Applying the current catalog price to an existing Paystack plan
+
+Test steps:
+
+1. In an approved Paystack test environment, sign in as a Super Admin and open `Admin -> Subscriptions`.
+2. Find a Paystack-managed Growth or Business subscription whose recorded recurring amount differs from the current catalog amount.
+3. Confirm the row shows both the current recorded amount and the catalog amount, then choose `Update price`.
+4. Review how many subscriptions share the provider plan. Type `APPLY CURRENT PRICE` and confirm.
+5. Check the Paystack plan and Moniger subscription rows. Confirm the provider plan interval/currency were checked and all linked rows now show the catalog amount.
+6. Confirm the update makes no immediate charge and the new amount is scheduled for the next renewal. Check the next renewal reminder amount after the local update.
+7. Repeat with a non-Super Admin and confirm the server rejects the action. For a mismatched provider/local amount or mixed plan group, confirm the action fails closed and makes no change.
+
+Expected result:
+
+- Growth monthly is NGN 5,000 and Business monthly is NGN 8,000. Annual plan amounts follow the configured annual calculation.
+- Every subscriber attached to the same Paystack plan receives the updated recurring price on the next cycle, without an immediate debit.
+- Provider failures leave local subscription amounts unchanged. If a provider update succeeds but local synchronization fails, the admin gets a clear reconciliation error and must verify the provider plan before retrying.
 
 ### 5.2 Platform default routing fee and invoice-send gate
 

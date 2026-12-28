@@ -14,6 +14,7 @@ import { getSessionIdFromAccessToken } from "@/lib/mfa-recovery";
 import { supabase } from "@/lib/supabase";
 import type { SubscriptionPlan } from "@/lib/subscriptions";
 import { getEmailConfirmationRedirect } from "@/lib/subscription-registration";
+import { isAdminWorkspaceSupportToken } from "@/lib/admin-workspace-support";
 
 export type AuthSignOutScope = "global" | "local" | "others";
 export type AuthSignInResult = {
@@ -24,6 +25,7 @@ export interface AuthContextType {
   currentAuthMethods: AppAuthMethod[];
   currentAal: AuthenticatorAssuranceLevel;
   isMfaRequired: boolean;
+  isAdminWorkspaceSupport: boolean;
   isRecoveryBypassActive: boolean;
   user: User | null;
   mfaFactors: AppMfaFactor[];
@@ -150,6 +152,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
+    if (isAdminWorkspaceSupportToken(activeSession.access_token)) {
+      setMfaState(createEmptyMfaState());
+      setIsRecoveryBypassActive(false);
+      return;
+    }
+
     setMfaLoading(true);
 
     try {
@@ -183,6 +191,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         email: nextSession.user.email ?? null,
         id: nextSession.user.id,
       });
+
+      if (isAdminWorkspaceSupportToken(nextSession.access_token)) {
+        setMfaState(createEmptyMfaState());
+        setIsRecoveryBypassActive(false);
+        setMfaLoading(false);
+        setLoading(false);
+        return;
+      }
 
       setMfaLoading(true);
 
@@ -402,6 +418,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         currentAuthMethods: mfaState.authMethods,
         currentAal: mfaState.currentLevel,
         isMfaRequired: mfaState.isRequired,
+        isAdminWorkspaceSupport: isAdminWorkspaceSupportToken(session?.access_token),
         isRecoveryBypassActive,
         loading,
         mfaFactors: mfaState.factors,

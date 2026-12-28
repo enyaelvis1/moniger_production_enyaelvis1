@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { isHighImpactAdminAction } from "../_shared/admin-action-risk.ts";
 import { buildPasswordResetEmail } from "../_shared/auth-reset-email.ts";
@@ -20,6 +20,7 @@ type AdminConsoleAction =
   | "vendors.list"
   | "subscriptions.list"
   | "subscriptions.update"
+  | "subscriptions.apply_catalog_price"
   | "subscriptions.delete"
   | "payments.list"
   | "payments.export"
@@ -75,6 +76,7 @@ const json = (body: Record<string, unknown>, status = 200) =>
     status,
     headers: {
       ...corsHeaders,
+      "Cache-Control": "no-store",
       "Content-Type": "application/json",
     },
   });
@@ -825,6 +827,112 @@ const insertAdminAuditLog = async ({
   });
 };
 
+type WorkspaceSupportAdminClient = SupabaseClient;
+
+const createAdminWorkspaceSupportAccessToken = async ({
+  adminClient,
+  adminUserId,
+  anonKey,
+  sessionId,
+  supabaseUrl,
+  targetUserId,
+}: {
+  adminClient: WorkspaceSupportAdminClient;
+  adminUserId: string;
+  anonKey: string;
+  sessionId: string;
+  supabaseUrl: string;
+  targetUserId: string;
+}) => {
+  const targetResponse = await adminClient.auth.admin.getUserById(targetUserId);
+  if (targetResponse.error) throw targetResponse.error;
+  const targetUser = targetResponse.data.user;
+  if (!targetUser?.email) throw new Error("The selected workspace user does not have an email sign-in address.");
+
+  const originalMetadata = asRecord(targetUser.app_metadata);
+  let accessToken: string | null = null;
+  let temporaryMetadataWasSet = false;
+  let sessionCreationError: unknown;
+  let sessionCreationFailed = false;
+
+  try {
+    const metadataResponse = await adminClient.auth.admin.updateUserById(targetUserId, {
+      app_metadata: {
+        ...originalMetadata,
+        moniger_admin_support_admin_id: adminUserId,
+        moniger_admin_support_session_id: sessionId,
+      },
+    });
+    if (metadataResponse.error) throw metadataResponse.error;
+    temporaryMetadataWasSet = true;
+
+    const linkResponse = await adminClient.auth.admin.generateLink({
+      email: targetUser.email,
+      type: "magiclink",
+    });
+    if (linkResponse.error) throw linkResponse.error;
+    const tokenHash = asString(linkResponse.data.properties?.hashed_token);
+    if (!tokenHash) throw new Error("Supabase did not return a one-time workspace sign-in token.");
+
+    const targetAuthClient = createClient(supabaseUrl, anonKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+    const verificationResponse = await targetAuthClient.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
+    if (verificationResponse.error) throw verificationResponse.error;
+    const supportSession = verificationResponse.data.session;
+    if (!supportSession?.access_token || supportSession.user.id !== targetUserId) {
+      throw new Error("Supabase did not create a session for the selected workspace user.");
+    }
+
+    const tokenClaims = readJwtClaims(`Bearer ${supportSession.access_token}`);
+    const tokenMetadata = asRecord(tokenClaims?.app_metadata);
+    if (
+      asString(tokenClaims?.sub) !== targetUserId ||
+      asString(tokenMetadata.moniger_admin_support_session_id) !== sessionId ||
+      asString(tokenMetadata.moniger_admin_support_admin_id) !== adminUserId
+    ) {
+      throw new Error("The workspace support session token was missing its scoped support claims.");
+    }
+
+    accessToken = supportSession.access_token;
+    const revokeRefreshTokenResponse = await adminClient.auth.admin.signOut(accessToken, "local");
+    if (revokeRefreshTokenResponse.error) throw revokeRefreshTokenResponse.error;
+  } catch (error) {
+    sessionCreationError = error;
+    sessionCreationFailed = true;
+  }
+
+  if (temporaryMetadataWasSet) {
+    const latestTargetResponse = await adminClient.auth.admin.getUserById(targetUserId);
+    if (latestTargetResponse.error) throw latestTargetResponse.error;
+    const latestMetadata = asRecord(latestTargetResponse.data.user.app_metadata);
+    if (asString(latestMetadata.moniger_admin_support_session_id) === sessionId) {
+      const restoredMetadata = { ...latestMetadata };
+      for (const key of ["moniger_admin_support_admin_id", "moniger_admin_support_session_id"]) {
+        if (Object.prototype.hasOwnProperty.call(originalMetadata, key)) {
+          restoredMetadata[key] = originalMetadata[key];
+        } else {
+          delete restoredMetadata[key];
+        }
+      }
+      const restoreResponse = await adminClient.auth.admin.updateUserById(targetUserId, {
+        app_metadata: restoredMetadata,
+      });
+      if (restoreResponse.error) throw restoreResponse.error;
+    }
+  }
+
+  if (sessionCreationFailed) {
+    throw sessionCreationError;
+  }
+
+  if (!accessToken) throw new Error("The workspace support session could not be created.");
+  return accessToken;
+};
+
 const getAnnouncementStatus = ({
   expiresAt,
   publishedAt,
@@ -959,6 +1067,7 @@ const buildSubscriptionRows = async (adminClient: ReturnType<typeof createClient
       plan,
       provider: asString(subscription?.provider) || "manual",
       providerCustomerId: asNullableString(subscription?.provider_customer_id),
+      providerPlanCode: asNullableString(subscription?.provider_plan_code),
       providerSubscriptionId: asNullableString(subscription?.provider_subscription_id),
       startedAt: asString(subscription?.started_at) || business.createdAt,
       status,
@@ -2001,7 +2110,7 @@ Deno.serve(async (request) => {
 
       case "support.workspace.start": {
         if (asString(adminAccess.role) !== "super_admin") {
-          return json({ error: "Only super admins can open workspace verification sessions." }, 403);
+          return json({ error: "Only super admins can open workspace support sessions." }, 403);
         }
 
         const businessId = asString(payload.businessId).trim();
@@ -2024,6 +2133,14 @@ Deno.serve(async (request) => {
         const targetUserId = requestedTargetUserId || asString(businessResponse.data.owner_user_id);
         const isOwner = targetUserId === asString(businessResponse.data.owner_user_id);
 
+        const targetAdminResponse = await adminClient
+          .from("admin_users")
+          .select("user_id")
+          .eq("user_id", targetUserId)
+          .maybeSingle();
+        if (targetAdminResponse.error) throw targetAdminResponse.error;
+        if (targetAdminResponse.data) return json({ error: "Admin accounts cannot be opened in workspace support mode." }, 403);
+
         if (!isOwner) {
           const membershipResponse = await adminClient
             .from("business_members")
@@ -2036,6 +2153,16 @@ Deno.serve(async (request) => {
           if (membershipResponse.error) throw membershipResponse.error;
           if (!membershipResponse.data) return json({ error: "That user does not have active access to this workspace." }, 403);
         }
+
+        const [targetAuthResponse, targetProfileResponse] = await Promise.all([
+          adminClient.auth.admin.getUserById(targetUserId),
+          adminClient.from("profiles").select("full_name").eq("id", targetUserId).maybeSingle(),
+        ]);
+        if (targetAuthResponse.error) throw targetAuthResponse.error;
+        if (targetProfileResponse.error) throw targetProfileResponse.error;
+        const targetAuthUserEmail = asString(targetAuthResponse.data.user?.email);
+        if (!targetAuthUserEmail) return json({ error: "The selected user has no email address for a temporary workspace session." }, 400);
+        const targetDisplayName = asString(targetProfileResponse.data?.full_name) || targetAuthUserEmail;
 
         const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
         const sessionResponse = await adminClient
@@ -2065,7 +2192,7 @@ Deno.serve(async (request) => {
           },
           entity_id: asString(sessionResponse.data.id),
           entity_type: "admin_workspace_support_session",
-          summary: "Admin opened read-only workspace verification",
+          summary: "Admin opened a read-only workspace support session",
         });
         if (startAuditResponse.error) {
           await adminClient
@@ -2076,9 +2203,51 @@ Deno.serve(async (request) => {
           throw startAuditResponse.error;
         }
 
+        const sessionId = asString(sessionResponse.data.id);
+        let supportAccessToken: string;
+        try {
+          supportAccessToken = await createAdminWorkspaceSupportAccessToken({
+            adminClient,
+            adminUserId: user.id,
+            anonKey: supabaseAnonKey,
+            sessionId,
+            supabaseUrl,
+            targetUserId,
+          });
+        } catch (error) {
+          const endedAt = new Date().toISOString();
+          await adminClient
+            .from("admin_workspace_support_sessions")
+            .update({ ended_at: endedAt })
+            .eq("id", sessionId)
+            .eq("admin_user_id", user.id)
+            .is("ended_at", null);
+          await adminClient.from("audit_logs").insert({
+            action: "admin_workspace_support_login_failed",
+            actor_user_id: user.id,
+            business_id: businessId,
+            detail: {
+              support_session_id: sessionId,
+              target_user_id: targetUserId,
+            },
+            entity_id: sessionId,
+            entity_type: "admin_workspace_support_session",
+            summary: "Admin workspace support login failed",
+          });
+          throw error;
+        }
+
         return json({
+          accessToken: supportAccessToken,
+          adminUserId: user.id,
+          adminEmail: asString(user.email),
+          businessId,
           expiresAt: asString(sessionResponse.data.expires_at),
-          sessionId: asString(sessionResponse.data.id),
+          reason,
+          sessionId,
+          targetEmail: asString(targetAuthUserEmail),
+          targetName: asString(targetDisplayName),
+          targetUserId,
           workspaceName: asString(businessResponse.data.name),
         });
       }
@@ -2448,7 +2617,12 @@ Deno.serve(async (request) => {
         const statusFilter = normalizeSearch(payload.status);
         const planFilter = normalizeSearch(payload.plan);
         const billingCycleFilter = normalizeSearch(payload.billingCycle);
-        const rows = await buildSubscriptionRows(adminClient);
+        const [rows, catalogResponse] = await Promise.all([
+          buildSubscriptionRows(adminClient),
+          adminClient.from("platform_config").select("value").eq("key", "billing_catalog").maybeSingle(),
+        ]);
+        if (catalogResponse.error) throw catalogResponse.error;
+        const storedCatalog = asRecord(catalogResponse.data?.value);
         const now = Date.now();
         const filteredRows = rows.filter((row) => {
           if (search) {
@@ -2509,8 +2683,194 @@ Deno.serve(async (request) => {
               return renewalTime >= now && renewalTime <= now + (14 * 24 * 60 * 60 * 1000);
             }).length,
           },
-          rows: filteredRows,
+          rows: filteredRows.map((row) => {
+            const configuredPlan = asRecord(storedCatalog[row.plan]);
+            const catalogMonthlyAmount = asNullableNumber(configuredPlan.amount) ?? getDefaultSubscriptionConfig(row.plan).amount;
+            const providerPlanSubscriptionCount = row.providerPlanCode
+              ? rows.filter((candidate) => candidate.providerPlanCode === row.providerPlanCode).length
+              : 0;
+            return {
+              ...row,
+              catalogAmount: row.billingCycle === "annual" ? catalogMonthlyAmount * 12 : catalogMonthlyAmount,
+              providerPlanSubscriptionCount,
+            };
+          }),
           total: filteredRows.length,
+        });
+      }
+
+      case "subscriptions.apply_catalog_price": {
+        if (adminAccess.role !== "super_admin") {
+          return json({ error: "Only Super Admins can update a Paystack subscription price." }, 403);
+        }
+
+        const businessId = asString(payload.businessId).trim();
+        const confirmation = asString(payload.confirmation).trim();
+        if (!businessId || confirmation !== "APPLY CURRENT PRICE") {
+          return json({ error: "Confirm the current catalog price update before continuing." }, 400);
+        }
+
+        const secretKey = Deno.env.get("PAYSTACK_SECRET_KEY")?.trim() ?? "";
+        if (!secretKey) return json({ error: "Paystack is not configured for subscription price updates." }, 503);
+
+        const currentResponse = await adminClient
+          .from("business_subscriptions")
+          .select("business_id, plan, status, billing_cycle, amount, currency, provider, provider_plan_code, next_renewal_at")
+          .eq("business_id", businessId)
+          .maybeSingle();
+        if (currentResponse.error) throw currentResponse.error;
+        const current = currentResponse.data;
+        if (!current) return json({ error: "Subscription not found." }, 404);
+
+        const plan = asString(current.plan);
+        const cycle = normalizeBillingCycle(asString(current.billing_cycle));
+        const providerPlanCode = asString(current.provider_plan_code).trim();
+        const currency = (asString(current.currency) || "NGN").toUpperCase();
+        if ((plan !== "growth" && plan !== "business") || (cycle !== "monthly" && cycle !== "annual")) {
+          return json({ error: "Only active Growth or Business monthly and annual Paystack subscriptions can be repriced." }, 409);
+        }
+        if (asString(current.provider).toLowerCase() !== "paystack" || !providerPlanCode) {
+          return json({ error: "This workspace has no linked Paystack plan. Use the manual subscription editor for this record." }, 409);
+        }
+
+        const linkedResponse = await adminClient
+          .from("business_subscriptions")
+          .select("business_id, plan, billing_cycle, amount, currency, status")
+          .eq("provider_plan_code", providerPlanCode);
+        if (linkedResponse.error) throw linkedResponse.error;
+        const linkedRows = linkedResponse.data ?? [];
+        if (!linkedRows.length || linkedRows.some((row) =>
+          asString(row.plan) !== plan ||
+          normalizeBillingCycle(asString(row.billing_cycle)) !== cycle ||
+          (asString(row.currency) || "NGN").toUpperCase() !== currency
+        )) {
+          return json({ error: "Subscriptions linked to this Paystack plan do not share one plan, cycle, and currency. Reconcile the records before changing the provider plan." }, 409);
+        }
+
+        const catalogResponse = await adminClient.from("platform_config").select("value").eq("key", "billing_catalog").maybeSingle();
+        if (catalogResponse.error) throw catalogResponse.error;
+        const catalogEntry = asRecord(asRecord(catalogResponse.data?.value)[plan]);
+        const defaultAmount = getDefaultSubscriptionConfig(plan as "business" | "growth").amount;
+        const catalogMonthlyAmount = asNullableNumber(catalogEntry.amount) ?? defaultAmount;
+        const newAmount = cycle === "annual" ? catalogMonthlyAmount * 12 : catalogMonthlyAmount;
+        if (!Number.isFinite(newAmount) || newAmount <= 0) return json({ error: "The current catalog price is invalid." }, 409);
+
+        let providerPlan: Record<string, unknown>;
+        try {
+          const providerResponse = await fetch(`https://api.paystack.co/plan/${encodeURIComponent(providerPlanCode)}`, {
+            headers: { Authorization: `Bearer ${secretKey}` },
+          });
+          const providerBody = asRecord(await providerResponse.json());
+          const providerData = asRecord(providerBody.data);
+          if (!providerResponse.ok || providerBody.status !== true) {
+            return json({ error: "Paystack could not verify the current plan. No price was changed." }, 502);
+          }
+          providerPlan = providerData;
+        } catch {
+          return json({ error: "Paystack could not be reached. No price was changed." }, 502);
+        }
+
+        const expectedInterval = cycle === "annual" ? "annually" : "monthly";
+        const providerAmount = asNullableNumber(providerPlan.amount);
+        const expectedCurrentKobo = Math.round(asNumber(current.amount) * 100);
+        const expectedCatalogKobo = Math.round(newAmount * 100);
+        if (
+          (asString(providerPlan.currency).toUpperCase() !== currency) ||
+          asString(providerPlan.interval).toLowerCase() !== expectedInterval ||
+          providerAmount === null
+        ) {
+          return json({ error: "Paystack’s plan amount or interval does not match the Moniger subscription records. Reconcile the provider and local values before retrying." }, 409);
+        }
+
+        const providerAlreadyAtCatalogPrice = Math.round(providerAmount) === expectedCatalogKobo;
+        const supportedProviderAmounts = new Set([expectedCurrentKobo, expectedCatalogKobo]);
+        if (
+          !supportedProviderAmounts.has(Math.round(providerAmount)) ||
+          linkedRows.some((row) => !supportedProviderAmounts.has(Math.round(asNumber(row.amount) * 100))) ||
+          (!providerAlreadyAtCatalogPrice && linkedRows.some((row) => Math.round(asNumber(row.amount) * 100) !== expectedCurrentKobo))
+        ) {
+          return json({ error: "Paystack’s plan amount or interval does not match the Moniger subscription records. Reconcile the provider and local values before retrying." }, 409);
+        }
+
+        if (!providerAlreadyAtCatalogPrice) {
+          try {
+            const updateResponse = await fetch(`https://api.paystack.co/plan/${encodeURIComponent(providerPlanCode)}`, {
+              method: "PUT",
+              headers: {
+                Authorization: `Bearer ${secretKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ amount: expectedCatalogKobo, update_existing_subscriptions: true }),
+            });
+            const updateBody = asRecord(await updateResponse.json());
+            if (!updateResponse.ok || updateBody.status !== true) {
+              return json({ error: "Paystack rejected the price update. Moniger’s recorded subscription amount is unchanged." }, 502);
+            }
+          } catch {
+            return json({ error: "The Paystack update result could not be confirmed. Check the plan in Paystack before retrying." }, 502);
+          }
+
+          try {
+            const confirmationResponse = await fetch(`https://api.paystack.co/plan/${encodeURIComponent(providerPlanCode)}`, {
+              headers: { Authorization: `Bearer ${secretKey}` },
+            });
+            const confirmationBody = asRecord(await confirmationResponse.json());
+            const confirmedPlan = asRecord(confirmationBody.data);
+            if (
+              !confirmationResponse.ok ||
+              confirmationBody.status !== true ||
+              Math.round(asNumber(confirmedPlan.amount)) !== expectedCatalogKobo ||
+              asString(confirmedPlan.currency).toUpperCase() !== currency ||
+              asString(confirmedPlan.interval).toLowerCase() !== expectedInterval
+            ) {
+              return json({ error: "Paystack accepted the update request, but its new plan price could not be confirmed. Check the plan in Paystack before retrying." }, 502);
+            }
+          } catch {
+            return json({ error: "Paystack accepted the update request, but its new plan price could not be confirmed. Check the plan in Paystack before retrying." }, 502);
+          }
+        }
+
+        const linkedBusinessIds = linkedRows.map((row) => asString(row.business_id));
+        const localUpdateResponse = await adminClient
+          .from("business_subscriptions")
+          .update({ amount: newAmount, updated_by: user.id })
+          .in("business_id", linkedBusinessIds)
+          .eq("provider_plan_code", providerPlanCode);
+        if (localUpdateResponse.error) {
+          return json({ error: "Paystack accepted the new plan price, but Moniger could not update every linked record. Reconcile the subscription list before making another change." }, 500);
+        }
+
+        const auditResponse = await adminClient.from("audit_logs").insert({
+          action: "admin_paystack_subscription_catalog_price_applied",
+          actor_user_id: user.id,
+          business_id: businessId,
+          detail: {
+            admin_action: true,
+            billing_cycle: cycle,
+            currency,
+            linked_business_count: linkedBusinessIds.length,
+            new_amount: newAmount,
+            previous_amount: asNumber(current.amount),
+            provider_already_at_catalog_price: providerAlreadyAtCatalogPrice,
+            provider_plan_code: providerPlanCode,
+            subscription_business_ids: linkedBusinessIds,
+          },
+          entity_id: businessId,
+          entity_type: "subscription",
+          summary: "Paystack subscription plan updated to the current catalog price",
+        });
+        if (auditResponse.error) {
+          return json({ error: "Paystack and Moniger prices were updated, but the audit entry failed. Review admin audit logs before another change." }, 500);
+        }
+
+        return json({
+          affectedSubscriptions: linkedBusinessIds.length,
+          amount: newAmount,
+          currency,
+          effectiveAt: asNullableString(current.next_renewal_at),
+          ok: true,
+          reconciledProviderPrice: providerAlreadyAtCatalogPrice,
+          providerPlanCode,
         });
       }
 
@@ -2532,9 +2892,9 @@ Deno.serve(async (request) => {
         const resetTrialEligibility = Boolean(payload.resetTrialEligibility);
         const { data: currentSubscription, error: currentSubscriptionError } = await adminClient
           .from("business_subscriptions")
-          .select("status")
+          .select("status, provider, provider_plan_code")
           .eq("business_id", businessId)
-          .maybeSingle<{ status: string | null }>();
+          .maybeSingle<{ provider: string | null; provider_plan_code: string | null; status: string | null }>();
         if (currentSubscriptionError) {
           throw currentSubscriptionError;
         }
@@ -2543,6 +2903,9 @@ Deno.serve(async (request) => {
         }
         if (resetTrialEligibility && adminAccess.role !== "super_admin") {
           return json({ error: "Only Super Admins can reset trial eligibility." }, 403);
+        }
+        if (asString(currentSubscription?.provider).toLowerCase() === "paystack" && asNullableString(currentSubscription?.provider_plan_code)) {
+          return json({ error: "This subscription uses a Paystack plan. Use Apply current catalog price to update Paystack and the linked subscription records together." }, 409);
         }
         const cancelledAt = status === "cancelled"
           ? asNullableString(payload.cancelledAt) ?? new Date().toISOString()

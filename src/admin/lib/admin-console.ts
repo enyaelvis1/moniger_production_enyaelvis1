@@ -456,6 +456,7 @@ export type AdminSubscriptionsResponse = {
   };
   rows: Array<{
     amount: number;
+    catalogAmount: number;
     billingCycle: "annual" | "free" | "manual" | "monthly";
     businessId: string;
     businessName: string;
@@ -469,6 +470,8 @@ export type AdminSubscriptionsResponse = {
     plan: "business" | "growth" | "starter";
     provider: string;
     providerCustomerId: string | null;
+    providerPlanCode: string | null;
+    providerPlanSubscriptionCount: number;
     providerSubscriptionId: string | null;
     startedAt: string;
     status: "active" | "cancelled" | "expired" | "past_due" | "paused" | "trial";
@@ -619,6 +622,7 @@ export type AdminConsoleAction =
   | "vendors.list"
   | "subscriptions.list"
   | "subscriptions.update"
+  | "subscriptions.apply_catalog_price"
   | "subscriptions.delete"
   | "payments.list"
   | "payments.export"
@@ -684,6 +688,103 @@ export const invokeAdminConsole = async <T>(
   }
 
   return data as T;
+};
+
+type WorkspaceSupportStartResult = {
+  accessToken: string;
+  adminUserId: string;
+  adminEmail: string;
+  businessId: string;
+  expiresAt: string;
+  reason: string;
+  sessionId: string;
+  targetEmail: string;
+  targetName: string;
+  targetUserId: string;
+  workspaceName: string;
+};
+
+export const startWorkspaceSupportHandoff = async ({
+  businessId,
+  reason,
+  targetUserId,
+}: {
+  businessId: string;
+  reason: string;
+  targetUserId?: string;
+}) => {
+  const nonce = crypto.randomUUID();
+  let supportWindow: Window | null = null;
+  let startResult: WorkspaceSupportStartResult | null = null;
+  let childIsReady = false;
+  let resolveStarted: (() => void) | null = null;
+  let rejectStarted: ((error: Error) => void) | null = null;
+  let sessionId: string | null = null;
+  const started = new Promise<void>((resolve, reject) => {
+    resolveStarted = resolve;
+    rejectStarted = reject;
+  });
+  const sendHandoffWhenReady = () => {
+    const targetWindow = supportWindow;
+    if (!childIsReady || !startResult || !targetWindow) return;
+    targetWindow.postMessage({
+      accessToken: startResult.accessToken,
+      context: {
+        adminUserId: startResult.adminUserId,
+        adminEmail: startResult.adminEmail,
+        businessId: startResult.businessId,
+        expiresAt: startResult.expiresAt,
+        reason: startResult.reason,
+        sessionId: startResult.sessionId,
+        targetEmail: startResult.targetEmail,
+        targetName: startResult.targetName,
+        workspaceName: startResult.workspaceName,
+      },
+      nonce,
+      type: "MONIGER_SUPPORT_HANDOFF",
+    }, window.location.origin);
+  };
+  const handleMessage = (event: MessageEvent) => {
+    if (event.origin !== window.location.origin || !supportWindow || event.source !== supportWindow || !event.data || typeof event.data !== "object") return;
+    const message = event.data as Record<string, unknown>;
+    if (message.nonce !== nonce) return;
+    if (message.type === "MONIGER_SUPPORT_READY") {
+      childIsReady = true;
+      sendHandoffWhenReady();
+    }
+    if (message.type === "MONIGER_SUPPORT_SESSION_STARTED") resolveStarted?.();
+    if (message.type === "MONIGER_SUPPORT_SESSION_FAILED") {
+      rejectStarted?.(new Error(typeof message.error === "string" ? message.error : "The workspace support tab could not sign in."));
+    }
+  };
+  window.addEventListener("message", handleMessage);
+  const timeoutId = window.setTimeout(() => rejectStarted?.(new Error("The workspace tab did not finish opening. Close it and try again.")), 25000);
+
+  try {
+    supportWindow = window.open(
+      `${window.location.origin}/support/workspace-entry?nonce=${encodeURIComponent(nonce)}`,
+      "_blank",
+    );
+    if (!supportWindow) throw new Error("Allow pop-ups for Moniger so the workspace can open in a separate tab.");
+    startResult = await invokeAdminConsole<WorkspaceSupportStartResult>("support.workspace.start", {
+      businessId,
+      reason,
+      ...(targetUserId ? { targetUserId } : {}),
+    });
+    sessionId = startResult.sessionId;
+    sendHandoffWhenReady();
+    await started;
+    return startResult;
+  } catch (error) {
+    supportWindow?.close();
+    if (sessionId) {
+      await invokeAdminConsole("support.workspace.end", { sessionId }).catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+    window.removeEventListener("message", handleMessage);
+  }
 };
 
 export const createAdminQueryKey = (action: AdminConsoleAction, payload?: Record<string, unknown>) =>

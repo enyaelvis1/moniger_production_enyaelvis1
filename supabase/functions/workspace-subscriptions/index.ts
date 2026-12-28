@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { verifyPaystackTransaction } from "../_shared/paystack.ts";
 import {
@@ -870,6 +871,10 @@ Deno.serve(async (request) => {
 
   if (!user) {
     return json({ error: "The workspace subscription account could not be resolved." }, 401);
+  }
+  if (!isPublicSignupCheckout) {
+    const supportDenied = rejectAdminWorkspaceSupportRequest(request, corsHeaders);
+    if (supportDenied) return supportDenied;
   }
 
   const userRateLimitResponse = await enforceEdgeRateLimit({

@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { CreditCard, Download, Inbox, PencilLine, Search, Trash2 } from "lucide-react";
+import { CreditCard, Download, Inbox, PencilLine, RefreshCw, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -92,6 +92,11 @@ const toFormState = (row: SubscriptionRow): SubscriptionFormState => ({
   status: row.status,
 });
 
+const needsCatalogPriceUpdate = (row: SubscriptionRow) =>
+  row.provider === "paystack" &&
+  Boolean(row.providerPlanCode) &&
+  Math.round(row.amount * 100) !== Math.round(row.catalogAmount * 100);
+
 const billingCycleLabel = {
   annual: "Annual",
   free: "Free",
@@ -110,6 +115,9 @@ const AdminSubscriptionsPage = () => {
   const [editingRow, setEditingRow] = useState<SubscriptionRow | null>(null);
   const [formState, setFormState] = useState<SubscriptionFormState | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [pricingRow, setPricingRow] = useState<SubscriptionRow | null>(null);
+  const [priceConfirmation, setPriceConfirmation] = useState("");
+  const [isApplyingPrice, setIsApplyingPrice] = useState(false);
   const [selectedBusinessIds, setSelectedBusinessIds] = useState<string[]>([]);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
@@ -149,7 +157,7 @@ const AdminSubscriptionsPage = () => {
 
   useEffect(() => {
     setSelectedBusinessIds((current) => {
-      const visibleIds = new Set(rows.map((row) => row.businessId));
+      const visibleIds = new Set(visibleBusinessIds.split(",").filter(Boolean));
       const next = current.filter((id) => visibleIds.has(id));
       return next.length === current.length ? current : next;
     });
@@ -249,6 +257,37 @@ const AdminSubscriptionsPage = () => {
       });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const applyCatalogPrice = async () => {
+    if (!pricingRow || priceConfirmation.trim() !== "APPLY CURRENT PRICE" || isApplyingPrice) return;
+    setIsApplyingPrice(true);
+    try {
+      const result = await invokeAdminConsole<{
+        affectedSubscriptions: number;
+        amount: number;
+        currency: string;
+        effectiveAt: string | null;
+      }>("subscriptions.apply_catalog_price", {
+        businessId: pricingRow.businessId,
+        confirmation: priceConfirmation.trim(),
+      });
+      await subscriptionsQuery.refetch();
+      toast({
+        title: "Paystack price updated",
+        description: `${result.affectedSubscriptions} linked subscription${result.affectedSubscriptions === 1 ? "" : "s"} now reflect ${formatAdminCurrency(result.amount, result.currency)}. Paystack applies the new amount at the next renewal.`,
+      });
+      setPricingRow(null);
+      setPriceConfirmation("");
+    } catch (error) {
+      toast({
+        title: "Price update failed",
+        description: error instanceof Error ? error.message : "The Paystack plan price could not be updated.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsApplyingPrice(false);
     }
   };
 
@@ -408,6 +447,12 @@ const AdminSubscriptionsPage = () => {
                 <PencilLine size={14} aria-hidden="true" />
                 Edit subscription
               </AdminGhostButton>
+              {adminAccess.role === "super_admin" && needsCatalogPriceUpdate(row) ? (
+                <AdminGhostButton className="mt-2 w-full justify-center" onClick={() => { setPricingRow(row); setPriceConfirmation(""); }}>
+                  <RefreshCw size={14} aria-hidden="true" />
+                  Update recurring price
+                </AdminGhostButton>
+              ) : null}
               {!isDeletable(row) ? <p className="mt-2 text-xs text-white/35">Provider-linked or live subscriptions cannot be hard-deleted.</p> : null}
             </div>
           ))}
@@ -449,7 +494,14 @@ const AdminSubscriptionsPage = () => {
                   </td>
                   <td className="px-3 py-3 sm:px-4"><AdminBadge tone={planTone[row.plan]}>{row.plan}</AdminBadge></td>
                   <td className="px-3 py-3 sm:px-4">{billingCycleLabel[row.billingCycle]}</td>
-                  <td className="px-3 py-3 sm:px-4">{formatAdminCurrency(row.amount, row.currency)}</td>
+                  <td className="px-3 py-3 sm:px-4">
+                    <div>
+                      <p>{formatAdminCurrency(row.amount, row.currency)}</p>
+                      {needsCatalogPriceUpdate(row) ? (
+                        <p className="mt-1 text-xs text-amber-700">Catalog: {formatAdminCurrency(row.catalogAmount, row.currency)}</p>
+                      ) : null}
+                    </div>
+                  </td>
                   <td className="hidden px-3 py-3 text-white/45 lg:table-cell sm:px-4">
                     {row.nextRenewalAt ? formatAdminDate(row.nextRenewalAt) : "Not scheduled"}
                   </td>
@@ -465,6 +517,17 @@ const AdminSubscriptionsPage = () => {
                       >
                         <PencilLine size={14} aria-hidden="true" />
                       </button>
+                      {adminAccess.role === "super_admin" && needsCatalogPriceUpdate(row) ? (
+                        <button
+                          type="button"
+                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-blue-400/25 bg-blue-500/10 px-2 text-xs font-medium text-blue-200 hover:bg-blue-500/20"
+                          title="Update Paystack renewals to the current catalog price"
+                          onClick={() => { setPricingRow(row); setPriceConfirmation(""); }}
+                        >
+                          <RefreshCw size={13} aria-hidden="true" />
+                          <span>Update price</span>
+                        </button>
+                      ) : null}
                     </div>
                   </td>
                 </tr>
@@ -648,6 +711,47 @@ const AdminSubscriptionsPage = () => {
             </Button>
             <Button onClick={() => void saveSubscription()} disabled={isSaving} className="bg-[#3B82F6] text-white hover:bg-[#2563EB]">
               {isSaving ? "Saving..." : "Save subscription"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(pricingRow)} onOpenChange={(open) => { if (!open && !isApplyingPrice) { setPricingRow(null); setPriceConfirmation(""); } }}>
+        <DialogContent className="border-white/10 bg-[#161E2E] text-[#F1F5F9] sm:max-w-[560px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RefreshCw size={18} aria-hidden="true" />
+              Apply current catalog price
+            </DialogTitle>
+            <DialogDescription className="text-white/60">
+              {pricingRow ? `${pricingRow.businessName} · ${pricingRow.plan} ${billingCycleLabel[pricingRow.billingCycle].toLowerCase()}` : "Update the provider plan to the current catalog price."}
+            </DialogDescription>
+          </DialogHeader>
+          {pricingRow ? (
+            <div className="space-y-4">
+              <div className="grid gap-3 rounded-xl border border-white/10 bg-[#0F1621] p-4 sm:grid-cols-2">
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-white/45">Recorded amount</p>
+                  <p className="mt-1 font-semibold">{formatAdminCurrency(pricingRow.amount, pricingRow.currency)}</p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-white/45">Current catalog amount</p>
+                  <p className="mt-1 font-semibold">{formatAdminCurrency(pricingRow.catalogAmount, pricingRow.currency)}</p>
+                </div>
+              </div>
+              <div className="rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm leading-6 text-amber-100">
+                Paystack applies this price to every subscription linked to the same provider plan. This affects {pricingRow.providerPlanSubscriptionCount} linked subscription{pricingRow.providerPlanSubscriptionCount === 1 ? "" : "s"} and takes effect on each subscriber&apos;s next renewal. No payment is collected now.
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="catalog-price-confirmation" className="text-sm font-medium text-white/80">Type APPLY CURRENT PRICE to confirm</label>
+                <Input id="catalog-price-confirmation" value={priceConfirmation} onChange={(event) => setPriceConfirmation(event.target.value)} className="border-white/10 bg-[#0F1621] text-white" autoComplete="off" />
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => { setPricingRow(null); setPriceConfirmation(""); }} disabled={isApplyingPrice} className="border border-white/10 bg-white/5 text-white hover:bg-white/10">Cancel</Button>
+            <Button onClick={() => void applyCatalogPrice()} disabled={!pricingRow || priceConfirmation.trim() !== "APPLY CURRENT PRICE" || isApplyingPrice} className="bg-[#3B82F6] text-white hover:bg-[#2563EB]">
+              {isApplyingPrice ? "Updating Paystack..." : "Confirm price update"}
             </Button>
           </DialogFooter>
         </DialogContent>
