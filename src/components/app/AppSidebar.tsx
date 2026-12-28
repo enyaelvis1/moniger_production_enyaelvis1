@@ -40,7 +40,7 @@ export function AppSidebar() {
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
   const location = useLocation();
-  const { user, signOut } = useAuth();
+  const { isAdminWorkspaceSupport, user, signOut } = useAuth();
   const settingsQuery = useSettingsData(user?.id);
   const workspaceSubscription = useWorkspaceSubscription();
   const { setSelectedBusinessId } = useWorkspaceSelection();
@@ -158,10 +158,10 @@ export function AppSidebar() {
             </span>
             {!collapsed && (
               <div className="flex items-center gap-1 mt-0.5">
-                {settingsQuery.data?.workspaces && settingsQuery.data.workspaces.length > 1 ? (
+                {!isAdminWorkspaceSupport && settingsQuery.data?.workspaces && settingsQuery.data.workspaces.length > 1 ? (
                   <label className="sr-only" htmlFor="workspace-selector">Switch workspace</label>
                 ) : null}
-                {settingsQuery.data?.workspaces && settingsQuery.data.workspaces.length > 1 ? (
+                {!isAdminWorkspaceSupport && settingsQuery.data?.workspaces && settingsQuery.data.workspaces.length > 1 ? (
                   <select
                     id="workspace-selector"
                     aria-label="Switch workspace"

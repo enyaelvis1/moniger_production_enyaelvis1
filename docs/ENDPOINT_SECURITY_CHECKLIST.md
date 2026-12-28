@@ -6,12 +6,12 @@ Use this inventory to review every Supabase Edge Function and its public HTTP su
 
 ## Verification status
 
-- Source controls are in place for all 16 function directories. JSON handlers reject non-JSON content types, enforce streamed byte limits even when `Content-Length` is absent, and validate the method before parsing.
+- Source controls are in place for all 17 function directories. JSON handlers reject non-JSON content types, enforce streamed byte limits even when `Content-Length` is absent, and validate the method before parsing.
 - `src/lib/endpoint-security-contract.test.ts` has a table-driven contract test for every function directory and checks its expected access control, abuse control, request bounds, and route registration.
 - `src/lib/edge-rate-limit.test.ts` exercises atomic limiter allow, deny, retry headers, fail-closed behavior, privacy hashing, streamed-body limits, JSON content types, JSON-record validation, and safe error logging. `src/lib/admin-action-risk.test.ts` covers every current admin action plus the unknown-action default.
-- The focused security suite currently passes 84 tests, including one route-contract case for each of the 16 configured Edge Functions.
+- The unit suite contains a table-driven route-contract case for each of the 17 configured Edge Functions, plus shared limiter, request-bound, and admin-action tests.
 - Runtime negative, concurrency, provider-retry, cross-user, and cross-workspace scenarios still require a local or disposable staging Supabase environment. No production abuse tests are permitted. These scenarios remain unchecked below until executed.
-- Migrations are applied to the linked Supabase database. All 16 Edge Functions changed in this release were deployed on 2026-12-28 and confirmed `ACTIVE`. A safe unauthenticated `GET` probe returned `405` for each route with no `5xx` responses. This does not close authenticated, cross-workspace, concurrency, or provider-retry runtime checks.
+- Migrations are applied to the linked Supabase database. All 17 configured Edge Functions are confirmed `ACTIVE`. The 10 functions changed for workspace support and admin repricing were deployed on 2026-12-28. Earlier safe unauthenticated `GET` probes covered the original 16 routes and returned `405` without `5xx`; the new support-session route still needs authenticated staging UAT. Cross-workspace, concurrency, and provider-retry runtime checks remain open.
 
 ## Current function inventory
 
@@ -32,6 +32,7 @@ Use this inventory to review every Supabase Edge Function and its public HTTP su
 | `workspace-payout-execution` | Signed-in authorized finance user or verified cron | Atomic per-user and workspace limits of 5/minute for payout initiation, 20/minute for other user actions, and 2/minute for cron | Unauthorized role, insufficient funds, duplicate idempotency key, concurrency |
 | `workspace-payout-routing` | Signed-in owner/admin of the selected workspace | Added 10/minute provider mutations and 60/minute reads per user/action | Anonymous, cross-workspace ID, unauthorized role, provider throttling |
 | `workspace-subscriptions` | Signed-in owner/admin, with explicitly limited public status actions | Added 30/minute per-IP/action and 5/minute checkout or 20/minute other actions per user | Anonymous self action, non-member workspace, reference guessing, repeated checkout |
+| `workspace-support-session` | Super Admin with verified admin role; one active target and workspace | Added 30/minute per admin | Missing/invalid JWT, non-admin, inactive or expired session, session reuse, wrong workspace |
 | `workspace-wallet-funding` | Signed-in workspace owner/admin | Added 5/minute top-up initialization and 20/minute verification per user | Anonymous, non-finance role, cross-workspace ID, replay, duplicate top-up |
 
 This is an initial source inventory. Check `supabase/functions` for newly added or removed function directories before each review.
@@ -40,7 +41,7 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 
 ### Authentication and authorization
 
-- [x] Record whether each route is public, user-authenticated, admin-only, webhook-only, or cron-only in the 16-function inventory above.
+- [x] Record whether each route is public, user-authenticated, admin-only, webhook-only, or cron-only in the 17-function inventory above.
 - [ ] Confirm the function verifies the bearer token with Supabase Auth when a user session is required.
 - [ ] Confirm authorization is checked server-side for every action, workspace ID, and resource ID.
 - [ ] Confirm role checks use the current database role and active membership rather than client-supplied claims alone.
@@ -49,7 +50,7 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 
 ### Abuse limits and input handling
 
-- [x] Enforce streamed request-body byte limits before parsing on all 16 function routes. Additional field-length checks are in place for high-risk inputs, while complete per-field bounds review remains open.
+- [x] Enforce streamed request-body byte limits before parsing on all 17 function routes. Additional field-length checks are in place for high-risk inputs, while complete per-field bounds review remains open.
 - [x] Wire atomic server-side rate limits with hashed IP or actor subjects and action/workspace scopes. The existing purpose-built limits remain on `auth-email` and `signup-alert`.
 - [x] Return HTTP `429` with `Retry-After` from the shared atomic limiter where disclosure is safe.
 - [ ] Apply provider-call and expensive-query limits separately from general request limits.
@@ -81,7 +82,7 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 
 ## Current known gaps
 
-- Source-level unit and contract coverage exists for all 16 function directories. The contract tests verify the expected control is wired into each route. They do not replace exercising the live request handler.
+- Source-level unit and contract coverage exists for all 17 function directories. The contract tests verify the expected control is wired into each route. They do not replace exercising the live request handler.
 - Runtime staging verification is outstanding, including concurrent over-limit requests, two-user isolation, two-workspace isolation, rejected requests causing no mutation, and provider/webhook retry recovery.
 - The streamed-body bounds, JSON media-type guard, payout atomic limiter, safe error logging, and conservative admin action classification are deployed to Supabase Edge Functions. Authenticated, cross-workspace, concurrency, and provider-retry runtime checks remain open.
 - `auth-email`, `signup-alert`, and `workspace-payout-execution` retain their existing purpose-built controls. Paystack webhook retries remain governed by signature validation and event idempotency so legitimate provider bursts are not dropped by a generic limit.
@@ -90,7 +91,7 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 
 ## Completed items in this pass
 
-- [x] Added one unit-level security contract case for each of the 16 configured Edge Functions.
+- [x] Added one unit-level security contract case for each of the 17 configured Edge Functions.
 - [x] Added shared helper tests for atomic limiter allow/deny, unavailable or invalid limiter decisions, hashed subjects, trusted-IP handling, JSON content types, body byte limits, JSON object validation, and safe error logging.
 - [x] Added tests for every current `admin-console` read-only action classification and the fail-safe unknown-action default.
-- [x] Verified the linked rate-limit migration is applied and deployed all 16 changed Edge Functions on 2026-12-28. Confirmed all 16 are `ACTIVE` and safe unauthenticated `GET` probes returned `405` with no server errors. Staging authorization, cross-workspace, concurrency, and provider-retry checks remain open.
+- [x] Verified the linked rate-limit and workspace-support migrations are applied and all 17 configured Edge Functions are `ACTIVE`. The 10 functions changed for workspace support and repricing were deployed on 2026-12-28. Earlier safe unauthenticated `GET` probes returned `405` without server errors on the original 16 routes. Authenticated staging, cross-workspace, concurrency, and provider-retry checks remain open.

@@ -12,6 +12,7 @@ import { showDemoToast } from "@/lib/demo-toast";
 import { useWorkspaceSubscription } from "@/hooks/use-workspace-subscription";
 import { useNetworkStatus } from "@/hooks/use-network-status";
 import { useAuth } from "@/contexts/AuthContext";
+import WorkspaceSupportSessionBanner from "@/components/app/WorkspaceSupportSessionBanner";
 
 const pageTitleKeys: Record<string, string> = {
   "/dashboard": "pages.dashboard",
@@ -63,7 +64,7 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useLocalization();
-  const { resendEmailConfirmation, user } = useAuth();
+  const { isAdminWorkspaceSupport, resendEmailConfirmation, user } = useAuth();
   const { entitlements, isLoading: isSubscriptionLoading, subscription } = useWorkspaceSubscription();
   const { isOnline } = useNetworkStatus();
   const pageTitle = t(getPageTitleKey(location.pathname, location.search));
@@ -109,6 +110,7 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
               id="main-content"
               className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 pb-28 page-enter sm:px-4 md:p-6 md:pb-6"
             >
+              {isAdminWorkspaceSupport ? <WorkspaceSupportSessionBanner /> : null}
               {entitlements.hasTestPlanAccess ? (
                 <div className="mb-4 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-violet-950 shadow-sm dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-100" role="status">
                   <p className="font-semibold">Temporary {testAccessPlanLabel} test access is active</p>

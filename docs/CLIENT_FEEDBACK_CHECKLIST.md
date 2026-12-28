@@ -49,6 +49,18 @@ Current implementation branch: `develop`
   - Confirm you cannot navigate back to protected routes without signing in again.
   - (If warning modal added) wait to warning time, click “Stay signed in”, confirm session remains active.
 
+## 2.1) Subscription price and workspace access support
+
+- [x] Add a Super Admin action in `Admin -> Subscriptions` to apply the current Growth/Business catalog price to a Paystack plan and all local subscriptions linked to that plan.
+- [x] Show the recorded amount beside the catalog amount when they differ, require typed confirmation, and explain that the new amount takes effect at renewal with no immediate charge.
+- [x] Add a separate-tab, 20-minute, read-only support session so an admin can inspect the real workspace UI as its owner or active member while keeping the admin tab signed in.
+- [x] Restrict support reads to the selected workspace, block database and service-role mutations, block private Storage access, and audit start/end/failure.
+- [ ] Apply the support-session migration and deploy functions, then complete runtime/UAT checks for the workspace UI and a Paystack test plan.
+- **Test**
+  - As Super Admin, open a workspace from Users, confirm the actual Dashboard appears in a separate tab with the support banner, and navigate key pages.
+  - End the session, reload, and confirm the support tab cannot read workspace records. Verify an expired session is also denied.
+  - As Super Admin in Paystack test mode, apply the current catalog amount to a linked plan and confirm all attached records show the new amount, with no immediate charge.
+
 ### Subscription renewal visibility
 
 - [x] Show the selected workspace's current plan and subscription status beside the user's profile in the workspace sidebar.
@@ -673,24 +685,24 @@ For every workspace, execute the applicable feature matrix and record Pass/Fail,
 
 ## 25) Admin read-only workspace verification
 
-**Status: [ ] Deployed; authenticated workspace-verification UAT remains pending**
+**Status: [x] Backend migration and Edge Functions deployed; production frontend rollout and authenticated workspace-support UAT remain pending**
 
 - [x] Add a visible **Verify workspace** row action for super admins to open a selected user's workspace in a read-only verification view; disable it with an environment hint when the admin API has not returned workspace IDs.
 - [x] Require an access reason, restrict the session to one admin/user/workspace, expire it after 20 minutes, and audit session start/end.
 - [x] Show subscription, wallet totals, recent invoices/bills, contacts, team, and payments without exposing vendor bank account numbers or enabling writes.
-- [x] Confirm migration `20261208100000_add_admin_workspace_support_sessions.sql` is applied and `admin-console` version 41 is deployed.
+- [x] Confirm migrations `20261208100000_add_admin_workspace_support_sessions.sql` and `20261228150000_enforce_expiring_admin_workspace_support.sql` are applied, and the updated `admin-console` plus `workspace-support-session` functions are active. The production frontend rollout remains pending the `main` merge.
 - [ ] Complete the test steps in `docs/CLIENT_UAT_TESTING_GUIDE.md` under **Admin read-only workspace verification**.
 
 ## 26) Subscription price updates and active Growth access
 
-**Status: [ ] Deployed — legacy subscription and access UAT remain pending**
+**Status: [x] Pricing and access fixes are deployed in Supabase; the production admin UI rollout, per-plan repricing action, and subscriber UAT remain pending**
 
 - [x] Record that existing Paystack subscriptions keep their original provider plan price when the catalog changes. Growth is now ₦5,000/month and Business is ₦8,000/month for new or replaced subscriptions.
 - [x] Keep Paystack renewal notices on the existing rate until the owner completes replacement checkout; changing Moniger's catalog alone does not change an already-created provider plan.
 - [x] Let a workspace owner initiate a same-plan checkout when the active Paystack subscription amount differs from the current catalog. Keep the current subscription active until the new checkout is verified, then disable the old recurring subscription.
 - [x] Show the currently stored recurring amount and explain the updated price before the owner starts replacement checkout.
 - [x] Grant paid workspace access to an active Paystack subscription with a provider subscription ID, even when an older record has no legacy `last_payment_reference` value.
-- [x] Confirm migration `20261227120000_allow_subscription_repricing.sql` is applied and `workspace-subscriptions` version 27 is deployed.
+- [x] Confirm migration `20261227120000_allow_subscription_repricing.sql` is applied and `workspace-subscriptions` is active. The new admin price-update action is available after the frontend reaches `main`; it requires an explicit Super Admin confirmation and applies at the next renewal.
 - [ ] Verify a legacy ₦29,000 Growth subscription can move to ₦5,000/month, the old Paystack subscription is disabled only after successful verification, and no duplicate renewal remains.
 - [ ] Verify `foxyrule@yahoo.com` can use Bills, Vendors, Reports, and Team in the active Growth workspace after refresh and re-login.
 
