@@ -94,5 +94,5 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 - [x] Added one unit-level security contract case for each of the 17 configured Edge Functions.
 - [x] Added shared helper tests for atomic limiter allow/deny, unavailable or invalid limiter decisions, hashed subjects, trusted-IP handling, JSON content types, body byte limits, JSON object validation, and safe error logging.
 - [x] Added tests for every current `admin-console` read-only action classification and the fail-safe unknown-action default.
-- [x] Added a regression contract ensuring temporary support auth remains available through the browser handoff and is revoked when an ended or expired session is cleaned up.
+- [x] Added regression coverage ensuring temporary support auth remains available through the browser handoff, uses an isolated per-tab Supabase auth channel, and is revoked when an ended or expired session is cleaned up.
 - [x] Verified the linked rate-limit and workspace-support migrations are applied and all 17 configured Edge Functions are `ACTIVE`. The 10 functions changed for workspace support and repricing were deployed on 2026-12-28. Earlier safe unauthenticated `GET` probes returned `405` without server errors on the original 16 routes. Authenticated staging, cross-workspace, concurrency, and provider-retry checks remain open.

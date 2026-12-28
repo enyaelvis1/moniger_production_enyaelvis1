@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_WORKSPACE_SUPPORT_STORAGE_KEY,
+  ADMIN_WORKSPACE_SUPPORT_AUTH_STORAGE_KEY,
   clearAdminWorkspaceSupportContext,
+  getAdminWorkspaceSupportAuthStorageKey,
   isAdminWorkspaceSupportToken,
   readAdminWorkspaceSupportClaims,
   readAdminWorkspaceSupportContext,
@@ -38,17 +40,45 @@ const supportContext: AdminWorkspaceSupportContext = {
 describe("admin workspace support context", () => {
   it("round-trips the non-secret session context and clears it on exit", () => {
     const storage = createStorage();
+    storage.setItem(ADMIN_WORKSPACE_SUPPORT_AUTH_STORAGE_KEY, "moniger-admin-workspace-support:isolated-tab");
     writeAdminWorkspaceSupportContext(supportContext, storage);
     expect(storage.getItem(ADMIN_WORKSPACE_SUPPORT_STORAGE_KEY)).toContain("support-session-id");
     expect(readAdminWorkspaceSupportContext(storage)).toEqual(supportContext);
     clearAdminWorkspaceSupportContext(storage);
     expect(readAdminWorkspaceSupportContext(storage)).toBeNull();
+    expect(storage.getItem(ADMIN_WORKSPACE_SUPPORT_AUTH_STORAGE_KEY)).toBe("moniger-admin-workspace-support:isolated-tab");
   });
 
   it("rejects malformed or expired support context", () => {
     const storage = createStorage();
     storage.setItem(ADMIN_WORKSPACE_SUPPORT_STORAGE_KEY, JSON.stringify({ ...supportContext, expiresAt: "invalid" }));
     expect(readAdminWorkspaceSupportContext(storage)).toBeNull();
+  });
+});
+
+describe("admin workspace support auth isolation", () => {
+  it("creates a per-tab auth storage key on the support entry and reuses it after redirect", () => {
+    const storage = createStorage();
+    const createId = () => "isolated-tab-id";
+
+    const supportKey = getAdminWorkspaceSupportAuthStorageKey("/support/workspace-entry", storage, createId);
+
+    expect(supportKey).toBe("moniger-admin-workspace-support:isolated-tab-id");
+    expect(getAdminWorkspaceSupportAuthStorageKey("/dashboard", storage, createId)).toBe(supportKey);
+  });
+
+  it("keeps ordinary tabs on the default Supabase auth channel", () => {
+    expect(getAdminWorkspaceSupportAuthStorageKey("/admin/users", createStorage(), () => "unused")).toBeNull();
+  });
+
+  it("creates different auth channels for separate support tabs", () => {
+    const firstStorage = createStorage();
+    const secondStorage = createStorage();
+
+    const firstKey = getAdminWorkspaceSupportAuthStorageKey("/support/workspace-entry", firstStorage, () => "first");
+    const secondKey = getAdminWorkspaceSupportAuthStorageKey("/support/workspace-entry", secondStorage, () => "second");
+
+    expect(firstKey).not.toBe(secondKey);
   });
 });
 

@@ -1,4 +1,6 @@
 export const ADMIN_WORKSPACE_SUPPORT_STORAGE_KEY = "moniger-admin-workspace-support:v1";
+export const ADMIN_WORKSPACE_SUPPORT_AUTH_STORAGE_KEY = "moniger-admin-workspace-support-auth-key:v1";
+const WORKSPACE_SUPPORT_ENTRY_PATH = "/support/workspace-entry";
 
 export type AdminWorkspaceSupportContext = {
   adminUserId: string;
@@ -16,6 +18,22 @@ export type AdminWorkspaceSupportClaims = {
   adminUserId: string;
   sessionId: string;
   targetUserId: string;
+};
+
+export const getAdminWorkspaceSupportAuthStorageKey = (
+  pathname: string = typeof window === "undefined" ? "" : window.location.pathname,
+  storage: Pick<Storage, "getItem" | "setItem"> | null = typeof window === "undefined" ? null : window.sessionStorage,
+  createId: () => string = () => crypto.randomUUID(),
+): string | null => {
+  if (!storage) return null;
+
+  const storedKey = storage.getItem(ADMIN_WORKSPACE_SUPPORT_AUTH_STORAGE_KEY);
+  if (pathname !== WORKSPACE_SUPPORT_ENTRY_PATH && !storedKey) return null;
+  if (storedKey) return storedKey;
+
+  const supportStorageKey = `moniger-admin-workspace-support:${createId()}`;
+  storage.setItem(ADMIN_WORKSPACE_SUPPORT_AUTH_STORAGE_KEY, supportStorageKey);
+  return supportStorageKey;
 };
 
 const isString = (value: unknown): value is string => typeof value === "string";
