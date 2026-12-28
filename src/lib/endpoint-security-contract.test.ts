@@ -138,6 +138,17 @@ describe("Supabase Edge Function security contracts", () => {
     expect(expiryGuardIndex).toBeGreaterThan(revokeIndex);
   });
 
+  it("isolates support-tab authentication from the admin auth broadcast channel", () => {
+    const supabaseClient = readFileSync(resolve(process.cwd(), "src/lib/supabase.ts"), "utf8");
+    const supportHelper = readFileSync(resolve(process.cwd(), "src/lib/admin-workspace-support.ts"), "utf8");
+
+    expect(supabaseClient).toContain("getAdminWorkspaceSupportAuthStorageKey()");
+    expect(supabaseClient).toContain("storageKey: supportStorageKey");
+    expect(supabaseClient).toContain("autoRefreshToken: false");
+    expect(supportHelper).toContain('pathname !== WORKSPACE_SUPPORT_ENTRY_PATH && !storedKey');
+    expect(supportHelper).not.toContain("storage.removeItem(ADMIN_WORKSPACE_SUPPORT_AUTH_STORAGE_KEY)");
+  });
+
   it("keeps the rate-limit database state private and its RPC atomic", () => {
     const migration = readFileSync(resolve(process.cwd(), "supabase/migrations/20261227130000_add_edge_function_rate_limits.sql"), "utf8");
     expect(migration).toMatch(/primary key\s*\(scope, subject_hash\)/i);

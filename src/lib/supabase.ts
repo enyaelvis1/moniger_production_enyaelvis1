@@ -1,6 +1,27 @@
-import { supabase as rawSupabase } from "@/integrations/supabase/client";
+import { createClient } from "@supabase/supabase-js";
+import { createAuthStorage } from "@/integrations/supabase/auth-storage";
+import { fetchWithTimeout, supabase as rawSupabase } from "@/integrations/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database as GeneratedDatabase } from "@/integrations/supabase/types";
+import { getAdminWorkspaceSupportAuthStorageKey } from "@/lib/admin-workspace-support";
+
+// Keep support auth in a tab-specific channel so it cannot replace the admin tab session.
+const supportStorageKey = getAdminWorkspaceSupportAuthStorageKey();
+const supportSupabase = supportStorageKey
+  ? createClient<GeneratedDatabase>(
+    import.meta.env.VITE_SUPABASE_URL,
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    {
+      auth: {
+        storage: createAuthStorage(),
+        storageKey: supportStorageKey,
+        persistSession: true,
+        autoRefreshToken: false,
+      },
+      global: { fetch: fetchWithTimeout },
+    },
+  )
+  : null;
 
 type NormalizeTableLike<TTableLike> = TTableLike extends {
   Row: infer Row;
@@ -52,4 +73,4 @@ type Database = {
   >;
 };
 
-export const supabase = rawSupabase as unknown as SupabaseClient<Database>;
+export const supabase = (supportSupabase ?? rawSupabase) as unknown as SupabaseClient<Database>;
