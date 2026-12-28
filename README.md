@@ -157,11 +157,19 @@ Current edge functions in this repo:
 - `account-security-recovery`
 - `admin-console`
 - `auth-email`
+- `contact-message`
 - `paystack-payments`
 - `paystack-webhook`
+- `public-content`
+- `public-site-config`
+- `signup-alert`
+- `subscription-renewal-automation`
 - `workspace-digest-automation`
 - `workspace-email-delivery`
+- `workspace-payout-execution`
+- `workspace-payout-routing`
 - `workspace-subscriptions`
+- `workspace-wallet-funding`
 
 ## Current Delivery Status
 

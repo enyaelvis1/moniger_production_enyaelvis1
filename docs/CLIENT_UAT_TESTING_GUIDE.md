@@ -287,7 +287,7 @@ Test steps:
 3. Click the row's **Pay now** button for an approved controlled UAT bill and confirm it follows the existing payout and approval flow.
 4. Open **Vendors** and choose a vendor with valid payout bank details. Confirm the vendor row shows **Pay now** when it has an unpaid or overdue bill with an amount due; vendors without outstanding bills should have the action disabled.
 5. Click the vendor-row **Pay now** shortcut and confirm the dialog lists only payable bills and shows each remaining amount due, including partial payments.
-6. Select a bill and submit the payout. Confirm the payout appears once in Funding history and follows the same approval and settlement flow as the Bills row action.
+6. Select a bill and submit the payout. Confirm the payout appears once in Funding history and follows the same payout execution path as the Bills row action.
 7. For a vendor with incomplete bank details, confirm the dialog explains what is missing and links to edit the vendor payout details.
 8. If Paystack rejects a transfer for insufficient provider balance, confirm the message identifies the Paystack transfer balance and distinguishes it from the workspace funding balance.
 
@@ -637,7 +637,10 @@ The current release is ready for structured client UAT around:
 
 1. Open `/pricing` and confirm Growth is NGN 5,000/month and Business is NGN 8,000/month.
 2. Start a new paid checkout in the approved test environment and confirm the Paystack amount matches the selected plan.
-3. Confirm existing active subscriptions continue to show their current renewal amount; this price update applies to new checkouts.
+3. Confirm an existing active subscription continues to show its saved renewal amount until its owner completes the explicit replacement checkout. The catalog change alone must not imply the Paystack recurring plan changed.
+4. For an active subscription whose stored amount differs from the catalog, open **Settings -> Profile -> Review subscription price** and confirm both amounts and the replacement behavior are explained.
+5. In a disposable/test workspace, complete the replacement checkout and confirm the subscription row uses the current catalog amount and the previous Paystack recurring subscription is disabled after verification. Cancel checkout once and confirm the existing subscription remains active.
+6. Sign in as the active Growth test user, refresh and re-login, and confirm Bills, Vendors, Reports, and Team are enabled.
 
 ### Vendor invoice attachments
 
@@ -658,5 +661,17 @@ The current release is ready for structured client UAT around:
 6. Run `pnpm audit --prod --audit-level=high` and confirm it reports no known vulnerabilities.
 
 Run the two-workspace, storage, and provider checks only with disposable/staging fixtures. The production verification scripts can create records and payment side effects and must not be used as casual production smoke tests.
+
+### Admin read-only workspace verification
+
+1. Sign in as a super admin with MFA and open **Admin -> Users**. Confirm direct support-session API calls are also rejected until MFA is satisfied.
+2. In that user's row, choose **Verify workspace**. If the button is disabled and the page reports missing workspace identifiers, deploy the matching `admin-console` function to the test environment and refresh.
+3. Confirm a workspace can be selected, a reason of at least 12 characters is required, and the confirmation explains that the session is audited and expires after 20 minutes.
+4. Start the session and confirm the verification page shows the admin identity, selected user, workspace, subscription status, wallet totals, and recent invoices, bills, customers, vendors, team, and payments. The admin remains signed in as themselves; this is read-only support access, not a user login.
+5. Confirm there are no edit, payment, payout, credential, or vendor bank-account-number controls or values in the verification page.
+6. End the session and confirm the page closes. Try reloading its URL and confirm the server rejects the ended session.
+7. Confirm the audit log contains session start and end entries with the admin actor, target user, workspace, reason, and session ID.
+8. Repeat as a support-role admin and confirm the session cannot be started or read.
+9. Use an active recovery session and confirm the existing recovery exception remains supported.
 
 For billing and real-money verification, wait for the Paystack live approval step before treating those flows as final production sign-off.

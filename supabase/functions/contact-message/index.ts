@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { renderBrandedEmail } from "../_shared/branded-email.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -23,8 +24,6 @@ const hashValue = async (value: string) => {
 };
 
 const getClientIp = (request: Request) =>
-  request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-  request.headers.get("x-real-ip")?.trim() ||
   request.headers.get("cf-connecting-ip")?.trim() ||
   "unknown";
 
@@ -60,11 +59,15 @@ const sendEmail = async ({
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request, requireJson: true });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   let adminClient: ReturnType<typeof createClient> | null = null;
   let contactMessageId = "";
   try {
-    const payload = await request.json().catch(() => ({})) as Record<string, unknown>;
+    const parsedPayload = await request.json().catch(() => null);
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The contact request body is invalid." }, 400);
+    const payload = parsedPayload;
     const fullName = asString(payload.fullName);
     const email = asString(payload.email).toLowerCase();
     const subject = asString(payload.subject);
@@ -89,11 +92,15 @@ Deno.serve(async (request) => {
 
     adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
     const ipHash = await hashValue(getClientIp(request));
-    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    const rateResponse = await adminClient.from("contact_messages").select("id", { count: "exact", head: true })
-      .eq("requester_ip_hash", ipHash).gte("created_at", since);
-    if (rateResponse.error) throw rateResponse.error;
-    if ((rateResponse.count ?? 0) >= 5) return json({ error: "Too many messages from this connection. Please try again later." }, 429);
+    const rateLimitResponse = await enforceEdgeRateLimit({
+      adminClient,
+      corsHeaders,
+      maxRequests: 5,
+      request,
+      scope: "contact-message",
+      windowSeconds: 3600,
+    });
+    if (rateLimitResponse) return rateLimitResponse;
 
     const insertResponse = await adminClient.from("contact_messages").insert({ full_name: fullName, email, subject, message, requester_ip_hash: ipHash }).select("id").single();
     if (insertResponse.error) throw insertResponse.error;

@@ -15,6 +15,8 @@ import type { WorkspaceSubscription } from "@/hooks/use-workspace-subscription";
 
 type WorkspaceUpgradePromptProps = {
   businessId?: string | null;
+  currentAmount?: number | null;
+  currentBillingCycle?: WorkspaceSubscription["billingCycle"];
   currentPlan?: WorkspaceSubscription["plan"] | null;
   isCancelled?: boolean;
   isExpired?: boolean;
@@ -31,6 +33,8 @@ const upgradeBullets = [
 
 const WorkspaceUpgradePrompt = ({
   businessId,
+  currentAmount,
+  currentBillingCycle,
   currentPlan,
   isCancelled = false,
   isExpired = false,
@@ -65,9 +69,19 @@ const WorkspaceUpgradePrompt = ({
         : "Your workspace subscription needs attention"
       : "Upgrade your workspace to continue";
 
+  const catalogForPlan = (plan: SubscriptionPlan) => pricingCatalog?.[plan] ?? subscriptionCatalog[plan];
+  const currentPriceIsOutdated = Boolean(
+    currentPlan &&
+      currentPlan !== "starter" &&
+      currentAmount != null &&
+      currentAmount !== catalogForPlan(currentPlan).amount * (currentBillingCycle === "annual" ? 12 : 1),
+  );
+
   const body =
     reason === "manage-subscription"
-      ? "Review your current plan and upgrade securely with recurring Paystack billing."
+      ? currentPriceIsOutdated
+        ? "Your current recurring price differs from the current plan price. Review the updated price and use secure Paystack checkout to replace the old recurring subscription."
+        : "Review your current plan and upgrade securely with recurring Paystack billing."
       : reason === "starter-feature-locked"
       ? "Starter includes the core dashboard, invoices, customers, payment tracking, workspace funding, and up to 3 vendors. Upgrade to unlock bills, team collaboration, reports, and other advanced workspace tools."
       : reason === "inactive-plan"
@@ -78,7 +92,6 @@ const WorkspaceUpgradePrompt = ({
         : "Update billing to keep premium features available for your workspace."
       : "This page is available on an active paid plan. Upgrade your workspace to unlock it.";
 
-  const catalogForPlan = (plan: SubscriptionPlan) => pricingCatalog?.[plan] ?? subscriptionCatalog[plan];
   const activePlan = currentPlan ?? "starter";
 
   const startUpgrade = async (plan: SubscriptionPlan) => {
@@ -164,7 +177,11 @@ const WorkspaceUpgradePrompt = ({
                       ))}
                     </div>
                     <Button type="button" onClick={() => void startUpgrade(plan)} disabled={isLoading} className={`mt-6 h-11 w-full rounded-xl text-sm font-semibold shadow-none ${isRecommended ? "bg-[#10203F] text-white hover:bg-[#1A2D57] dark:bg-[#1D4ED8] dark:text-white dark:hover:bg-[#2563EB]" : "border-[#DCE2F2] bg-white text-[#10203F] hover:bg-[#F4F6FF] hover:text-[#10203F]"}`} variant={isRecommended ? "default" : "outline"}>
-                      {pendingPlan === plan && isLoading ? "Opening checkout…" : `Upgrade to ${label}`} <ArrowRight className="ml-2 h-4 w-4" />
+                      {pendingPlan === plan && isLoading
+                        ? "Opening checkout…"
+                        : plan === currentPlan && currentPriceIsOutdated
+                          ? `Update to ${planCatalog.priceLabel}`
+                          : `Upgrade to ${label}`} <ArrowRight className="ml-2 h-4 w-4" />
                     </Button>
                   </div>
                 );
@@ -178,7 +195,11 @@ const WorkspaceUpgradePrompt = ({
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-white/85"><BadgeInfo size={14} /> Plan status</div>
             <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.07] p-4">
               <div className="flex items-center justify-between gap-3"><p className="text-xs uppercase tracking-[0.12em] text-white/80">Current plan</p><span className="rounded-full bg-white/15 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">{activePlan}</span></div>
-              <p className="mt-3 text-2xl font-bold">{catalogForPlan(activePlan).priceLabel}</p>
+              <p className="mt-3 text-2xl font-bold">
+                {currentPlan === activePlan && currentAmount != null
+                  ? `NGN ${currentAmount.toLocaleString("en-NG")}/${currentBillingCycle === "annual" ? "year" : "mo"}`
+                  : catalogForPlan(activePlan).priceLabel}
+              </p>
               <p className="mt-2 text-sm leading-6 text-white/85">{isCancelled ? "Cancelled — renew to restore access." : isExpired ? "Expired — renew to restore access." : isGracePeriod ? "Past due — billing needs attention." : "Premium features are not included on this plan."}</p>
             </div>
             <div className="mt-5 space-y-3 text-sm text-white/85">

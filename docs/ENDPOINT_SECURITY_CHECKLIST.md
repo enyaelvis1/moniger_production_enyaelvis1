@@ -1,0 +1,96 @@
+# Moniger Endpoint Security Checklist
+
+## Purpose
+
+Use this inventory to review every Supabase Edge Function and its public HTTP surface. A route should only be marked complete after its authorization, abuse limits, input bounds, and negative tests have been checked in a non-production environment.
+
+## Verification status
+
+- Source controls are in place for all 16 function directories. JSON handlers reject non-JSON content types, enforce streamed byte limits even when `Content-Length` is absent, and validate the method before parsing.
+- `src/lib/endpoint-security-contract.test.ts` has a table-driven contract test for every function directory and checks its expected access control, abuse control, request bounds, and route registration.
+- `src/lib/edge-rate-limit.test.ts` exercises atomic limiter allow, deny, retry headers, fail-closed behavior, privacy hashing, streamed-body limits, JSON content types, JSON-record validation, and safe error logging. `src/lib/admin-action-risk.test.ts` covers every current admin action plus the unknown-action default.
+- The focused security suite currently passes 84 tests, including one route-contract case for each of the 16 configured Edge Functions.
+- Runtime negative, concurrency, provider-retry, cross-user, and cross-workspace scenarios still require a local or disposable staging Supabase environment. No production abuse tests are permitted. These scenarios remain unchecked below until executed.
+- Migrations are applied to the linked Supabase database. Updated Edge Functions have not been deployed because the Supabase CLI access token was rejected. Source-level results do not establish live endpoint behavior.
+
+## Current function inventory
+
+| Function | Expected access | Rate-limit review | Verification |
+| --- | --- | --- | --- |
+| `account-security-recovery` | Signed-in user, own account and workspace | Added atomic per-user/action limit of 4/minute | Missing auth, cross-user IDs, repeat recovery, concurrent requests |
+| `admin-console` | Signed-in platform admin, role checked for every action | Added 90/minute reads and 12/minute high-impact actions per admin/action | Anonymous, workspace user, support admin, super admin, repeated destructive request |
+| `auth-email` | Public password-reset request | Existing per-email and per-IP limits | Unknown email response parity, boundary counts, `429` and `Retry-After` |
+| `contact-message` | Public form | Replaced count-then-insert with atomic limit of 5/hour per source IP | Concurrent requests, forwarded-IP spoofing, oversized body, honeypot |
+| `paystack-payments` | Public invoice checkout plus signed-in operations | Added per-payment-token limits of 6/minute for initialization and 30/minute for other actions | Invalid token, replay, forged workspace ID, high request volume |
+| `paystack-webhook` | Paystack signature only | Provider retry and duplicate-event controls | Bad signature, replay, duplicate event, malformed body, provider timeout |
+| `public-content` | Public read-only content | Added 60/minute per source IP and 8 KB declared body ceiling | Anonymous read, query bounds, unavailable content key |
+| `public-site-config` | Public read-only config | Added 120/minute per source IP and POST-only method guard | Anonymous read, ensure secrets and private config never appear |
+| `signup-alert` | Signed short-lived one-time request | Existing per-IP and per-user controls | Missing/forged/replayed signature, malformed user, `429` behavior |
+| `subscription-renewal-automation` | Cron secret | Added 2/minute job-level limit; notice rows remain idempotent | Missing/wrong secret, replay, concurrent runs, email failure recovery |
+| `workspace-digest-automation` | Cron secret | Added 2/minute job-level limit; verify digest deduplication in staging | Missing/wrong secret, duplicate run, bounded batch, provider outage |
+| `workspace-email-delivery` | Signed-in authorized workspace member | Added 20/minute per-user delivery limit and 5/minute invite limit | Anonymous, cross-workspace ID, recipient abuse, payload bounds |
+| `workspace-payout-execution` | Signed-in authorized finance user or verified cron | Atomic per-user and workspace limits of 5/minute for payout initiation, 20/minute for other user actions, and 2/minute for cron | Unauthorized role, insufficient funds, duplicate idempotency key, concurrency |
+| `workspace-payout-routing` | Signed-in owner/admin of the selected workspace | Added 10/minute provider mutations and 60/minute reads per user/action | Anonymous, cross-workspace ID, unauthorized role, provider throttling |
+| `workspace-subscriptions` | Signed-in owner/admin, with explicitly limited public status actions | Added 30/minute per-IP/action and 5/minute checkout or 20/minute other actions per user | Anonymous self action, non-member workspace, reference guessing, repeated checkout |
+| `workspace-wallet-funding` | Signed-in workspace owner/admin | Added 5/minute top-up initialization and 20/minute verification per user | Anonymous, non-finance role, cross-workspace ID, replay, duplicate top-up |
+
+This is an initial source inventory. Check `supabase/functions` for newly added or removed function directories before each review.
+
+## Checklist for each endpoint
+
+### Authentication and authorization
+
+- [x] Record whether each route is public, user-authenticated, admin-only, webhook-only, or cron-only in the 16-function inventory above.
+- [ ] Confirm the function verifies the bearer token with Supabase Auth when a user session is required.
+- [ ] Confirm authorization is checked server-side for every action, workspace ID, and resource ID.
+- [ ] Confirm role checks use the current database role and active membership rather than client-supplied claims alone.
+- [ ] Confirm service-role credentials are never accepted from request input or returned in responses.
+- [x] Confirm webhook signature and cron-secret guard wiring in the function source and endpoint contract tests. Runtime rejection cases remain open below.
+
+### Abuse limits and input handling
+
+- [x] Enforce streamed request-body byte limits before parsing on all 16 function routes. Additional field-length checks are in place for high-risk inputs, while complete per-field bounds review remains open.
+- [x] Wire atomic server-side rate limits with hashed IP or actor subjects and action/workspace scopes. The existing purpose-built limits remain on `auth-email` and `signup-alert`.
+- [x] Return HTTP `429` with `Retry-After` from the shared atomic limiter where disclosure is safe.
+- [ ] Apply provider-call and expensive-query limits separately from general request limits.
+- [ ] Add idempotency or replay protection to money movement, email delivery, and state-changing callbacks.
+- [x] Replace raw exception logging in the reviewed Edge Functions with safe error metadata and add a regression test that rejects raw exception-message logging.
+
+### Verification
+
+- [x] Add unit-level security contract coverage for every configured function and tests for shared rate-limit decisions, body-size/media-type validation, safe logging, and admin action classes.
+- [ ] Test an unauthenticated request.
+- [ ] Test an authenticated user without the required role.
+- [ ] Test a valid user against another workspace's IDs.
+- [x] Unit-test malformed content type and streamed/declared oversized bodies in the shared request guard. Route-specific malformed JSON, missing-field, oversized-field, and unknown-action behavior still needs runtime coverage.
+- [ ] Send requests concurrently around the configured limit and confirm the limit is atomic.
+- [x] Unit-test the shared limiter's allowed and over-limit decisions, including `429` and `Retry-After`. Confirm behavior against each deployed route remains open.
+- [ ] Test provider timeout, retry, and duplicate delivery behavior where relevant.
+- [ ] Review function logs and confirm sensitive values are absent.
+
+## Local and staging test procedure
+
+1. Use a local Supabase stack or a disposable staging project with test provider credentials and disposable users/workspaces.
+2. Record the function URL, configured limit, window duration, and the test identity before sending requests.
+3. Use `curl` or an API client to send one valid request, then missing-auth and wrong-role requests. Keep bearer tokens in environment variables and never paste them into tickets or logs.
+4. Send enough repeated requests to cross the limit. Confirm the response changes to `429`, includes `Retry-After` when configured, and does not perform the action after throttling.
+5. Repeat with two users and two workspaces to confirm one actor cannot consume another actor's quota or access their data.
+6. For webhooks and cron jobs, use a disposable endpoint and test valid, invalid, replayed, and concurrent deliveries.
+7. Review Supabase function logs and the affected database rows to confirm denied requests caused no mutation.
+8. Save request/response evidence with secrets and personal data removed. Do not run abuse or mutation tests against production.
+
+## Current known gaps
+
+- Source-level unit and contract coverage exists for all 16 function directories. The contract tests verify the expected control is wired into each route. They do not replace exercising the live request handler.
+- Runtime staging verification is outstanding, including concurrent over-limit requests, two-user isolation, two-workspace isolation, rejected requests causing no mutation, and provider/webhook retry recovery.
+- The three current source fixes, including the streamed-body bound, JSON media-type guard, payout atomic limiter, and conservative admin action classification, have not yet been deployed to Supabase Edge Functions. Deployment is blocked by an invalid CLI access token.
+- `auth-email`, `signup-alert`, and `workspace-payout-execution` retain their existing purpose-built controls. Paystack webhook retries remain governed by signature validation and event idempotency so legitimate provider bursts are not dropped by a generic limit.
+- Supabase gateway JWT configuration is disabled for many functions in `supabase/config.toml`. Functions that require user authentication must continue to verify the user in their own handler. A disabled gateway check by itself does not mean the route is unprotected.
+- Production verification is separate from this checklist and must not generate test payments, emails, payouts, or destructive records.
+
+## Completed items in this pass
+
+- [x] Added one unit-level security contract case for each of the 16 configured Edge Functions.
+- [x] Added shared helper tests for atomic limiter allow/deny, unavailable or invalid limiter decisions, hashed subjects, trusted-IP handling, JSON content types, body byte limits, JSON object validation, and safe error logging.
+- [x] Added tests for every current `admin-console` read-only action classification and the fail-safe unknown-action default.
+- [x] Verified the linked rate-limit migration is applied. The Edge Functions are not deployed yet, so the staging and live checklist items above remain unchecked.

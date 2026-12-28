@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { getConfiguredAppBaseUrl } from "../_shared/app-base-url.ts";
 import { deliverPaymentReceipt } from "../_shared/payment-receipts.ts";
 import {
@@ -273,6 +274,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request, requireJson: true });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -291,19 +294,34 @@ Deno.serve(async (request) => {
 
   let payload: PaymentRequest;
   try {
-    payload = (await request.json()) as PaymentRequest;
+    const parsedPayload = await request.json();
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The payment request body is invalid." }, 400);
+    payload = parsedPayload as unknown as PaymentRequest;
   } catch {
     return json({ error: "The payment request body is invalid." }, 400);
   }
 
-  if (!payload.action) {
-    return json({ error: "Missing payment action." }, 400);
+  if (payload.action !== "invoice-details" && payload.action !== "initialize-payment" && payload.action !== "verify-payment") {
+    return json({ error: "Unsupported payment action." }, 400);
   }
 
-  const paymentToken = payload.paymentToken?.trim().toLowerCase() ?? "";
+  const paymentToken = typeof payload.paymentToken === "string" && payload.paymentToken.length <= 128
+    ? payload.paymentToken.trim().toLowerCase()
+    : "";
   if (!isValidPaymentToken(paymentToken)) {
     return json({ error: "This payment link is invalid." }, 400);
   }
+
+  const rateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: paymentToken,
+    adminClient,
+    corsHeaders,
+    maxRequests: payload.action === "initialize-payment" ? 6 : 30,
+    request,
+    scope: `paystack-payments:${payload.action}`,
+    windowSeconds: 60,
+  });
+  if (rateLimitResponse) return rateLimitResponse;
 
   const context = await fetchInvoiceContextByPaymentToken(adminClient, paymentToken);
   if (!context) {
@@ -354,6 +372,12 @@ Deno.serve(async (request) => {
   const customerName = context.customer?.name?.trim() || "Customer";
 
   if (payload.action === "initialize-payment") {
+    if (
+      typeof payload.payerEmail !== "string" || payload.payerEmail.length > 254 ||
+      (payload.payerName != null && (typeof payload.payerName !== "string" || payload.payerName.length > 160))
+    ) {
+      return json({ error: "Enter valid payer details before continuing to Paystack." }, 400);
+    }
     const payerEmail = normalizeEmail(payload.payerEmail);
     const payerName = payload.payerName?.trim() || customerName;
 
@@ -374,7 +398,7 @@ Deno.serve(async (request) => {
         currency: context.invoice.currency,
       });
     } catch (routingError) {
-      console.error("Unable to resolve marketplace routing for payment initialization", routingError);
+      logSafeEdgeError("Unable to resolve marketplace routing for payment initialization", routingError);
       return json({ error: "This workspace payment routing is not configured correctly yet." }, 500);
     }
 
@@ -441,10 +465,10 @@ Deno.serve(async (request) => {
     });
   }
 
-  const reference = payload.reference?.trim();
-  if (!reference) {
-    return json({ error: "Missing Paystack payment reference." }, 400);
+  if (typeof payload.reference !== "string" || !payload.reference.trim() || payload.reference.length > 128) {
+    return json({ error: "Enter a valid Paystack payment reference." }, 400);
   }
+  const reference = payload.reference.trim();
 
   const existingPayment = await fetchLinkedPayment(adminClient, context.invoice.business_id, context.invoice.id);
   if (context.invoice.status === "paid") {
@@ -456,7 +480,7 @@ Deno.serve(async (request) => {
           paymentId: existingPayment.id,
         });
       } catch (receiptError) {
-        console.error("Unable to deliver payment receipt", receiptError);
+        logSafeEdgeError("Unable to deliver payment receipt", receiptError);
       }
 
       return json({

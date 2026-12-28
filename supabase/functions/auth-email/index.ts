@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { buildPasswordResetEmail } from "../_shared/auth-reset-email.ts";
+import { enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 
 type AuthEmailAction = "password_reset";
 
@@ -32,7 +33,8 @@ const asString = (value: unknown) => (typeof value === "string" ? value : "");
 const asRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
 
 const parsePayload = async (request: Request): Promise<AuthEmailRequestPayload> => {
-  const payload = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  const payload = await request.json().catch(() => null);
+  if (!isJsonRecord(payload)) throw new Error("Invalid auth email payload.");
   return {
     action: asString(payload.action) as AuthEmailAction,
     email: asString(payload.email).trim().toLowerCase(),
@@ -49,22 +51,12 @@ const getAppBaseUrl = (_request: Request) => {
 };
 
 const getClientIp = (request: Request) => {
-  const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  if (forwardedFor) {
-    return forwardedFor;
-  }
-
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) {
-    return realIp;
-  }
-
   const cfConnectingIp = request.headers.get("cf-connecting-ip")?.trim();
   if (cfConnectingIp) {
     return cfConnectingIp;
   }
 
-  return "";
+  return "unavailable";
 };
 
 const hashValue = async (value: string) => {
@@ -209,6 +201,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request, requireJson: true });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   try {
     const { action, email } = await parsePayload(request);
@@ -217,7 +211,7 @@ Deno.serve(async (request) => {
       return json({ error: "Unknown auth email action." }, 400);
     }
 
-    if (!email || !email.includes("@")) {
+    if (!email || email.length > 254 || !email.includes("@")) {
       return json({ error: "Enter a valid email address." }, 400);
     }
 

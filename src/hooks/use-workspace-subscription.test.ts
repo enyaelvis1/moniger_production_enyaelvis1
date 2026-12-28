@@ -26,6 +26,12 @@ describe("workspace subscription entitlements", () => {
     expect(getWorkspaceSubscriptionEntitlements(subscription("business", "active")).canAccessPaidFeatures).toBe(true);
   });
 
+  it("allows an active Paystack subscription when its legacy payment reference is blank", () => {
+    const activeSubscription = { ...subscription("growth", "active"), lastPaymentReference: "" };
+
+    expect(getWorkspaceSubscriptionEntitlements(activeSubscription).canAccessPaidFeatures).toBe(true);
+  });
+
   it("does not grant paid access for pending or failed-like inactive states", () => {
     expect(getWorkspaceSubscriptionEntitlements(subscription("growth", "past_due")).canAccessPaidFeatures).toBe(false);
     expect(getWorkspaceSubscriptionEntitlements(subscription("growth", "paused")).canAccessPaidFeatures).toBe(false);

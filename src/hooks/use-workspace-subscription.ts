@@ -100,7 +100,7 @@ export const getWorkspaceSubscriptionEntitlements = (
     subscription &&
     subscription.provider === "paystack" &&
     subscription.providerSubscriptionId &&
-    subscription.lastPaymentReference,
+    ["active", "trial"].includes(subscription.status),
   );
   const renewalHasPassed = Boolean(
     isPaidPlan &&

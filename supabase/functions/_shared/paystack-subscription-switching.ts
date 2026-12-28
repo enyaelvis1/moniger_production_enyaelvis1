@@ -6,6 +6,7 @@ export type ManagedSubscriptionSwitchKind =
   | "current"
   | "downgrade"
   | "new_checkout"
+  | "repricing"
   | "upgrade";
 
 const planRank: Record<ManagedSubscriptionPlan, number> = {
@@ -16,12 +17,16 @@ const planRank: Record<ManagedSubscriptionPlan, number> = {
 
 export const getManagedSubscriptionSwitchKind = ({
   currentBillingCycle,
+  currentAmount,
   currentPlan,
+  nextAmount,
   nextBillingCycle,
   nextPlan,
 }: {
   currentBillingCycle: ManagedSubscriptionBillingCycle | null;
+  currentAmount?: number | null;
   currentPlan: ManagedSubscriptionPlan | null;
+  nextAmount?: number | null;
   nextBillingCycle: ManagedSubscriptionBillingCycle;
   nextPlan: ManagedSubscriptionPlan;
 }): ManagedSubscriptionSwitchKind => {
@@ -30,6 +35,10 @@ export const getManagedSubscriptionSwitchKind = ({
   }
 
   if (currentPlan === nextPlan && currentBillingCycle === nextBillingCycle) {
+    if (currentAmount != null && nextAmount != null && currentAmount !== nextAmount) {
+      return "repricing";
+    }
+
     return "current";
   }
 

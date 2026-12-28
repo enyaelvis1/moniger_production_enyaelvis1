@@ -47,7 +47,7 @@ Deliverables:
 
 - Build `/admin` dashboard metrics, charts, signups, and health cards.
 - Build `/admin/businesses` with search, filters, table, mobile cards, and detail panel.
-- Add business actions such as suspend, notice, export, and impersonation entry points.
+- Add business actions such as suspend, notice, export, and audited read-only workspace verification entry points.
 
 Validation:
 

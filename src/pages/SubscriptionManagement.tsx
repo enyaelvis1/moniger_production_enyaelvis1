@@ -16,6 +16,8 @@ const SubscriptionManagementPage = () => {
   return (
     <WorkspaceUpgradePrompt
       businessId={subscription?.businessId}
+      currentAmount={subscription?.amount}
+      currentBillingCycle={subscription?.billingCycle}
       currentPlan={subscription?.plan}
       isCancelled={entitlements.isCancelled}
       isExpired={entitlements.isExpired}

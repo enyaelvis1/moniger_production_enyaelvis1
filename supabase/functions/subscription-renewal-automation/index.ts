@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { getConfiguredAppBaseUrl } from "../_shared/app-base-url.ts";
 import { escapeHtml, renderBrandedEmail } from "../_shared/branded-email.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 
 type SubscriptionRow = {
   amount: number | string;
@@ -101,6 +102,8 @@ const sendViaResend = async ({
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 8 * 1024, request });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")?.trim() ?? "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim() ?? "";
@@ -115,6 +118,16 @@ Deno.serve(async (request) => {
   if (receivedSecret !== cronSecret) return json({ error: "Unauthorized." }, 401);
 
   const adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const rateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: "cron",
+    adminClient,
+    corsHeaders,
+    maxRequests: 2,
+    request,
+    scope: "subscription-renewal-automation",
+    windowSeconds: 60,
+  });
+  if (rateLimitResponse) return rateLimitResponse;
   const appBaseUrl = getConfiguredAppBaseUrl();
   const now = new Date();
   const nowMs = now.getTime();

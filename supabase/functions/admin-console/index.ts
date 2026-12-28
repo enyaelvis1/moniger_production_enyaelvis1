@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
+import { isHighImpactAdminAction } from "../_shared/admin-action-risk.ts";
 import { buildPasswordResetEmail } from "../_shared/auth-reset-email.ts";
 import { buildGlobalDataDeletionBulkConfirmation, canManageGlobalDataDeletion, globalDataDeletionConfirmation, selectNonSuperAdminUserIds } from "../_shared/global-data-deletion-policy.ts";
 import { buildBulkTestDataConfirmation, canManageTestData, isMarkedTestData, isSafeToDeletePayment, isSafeToDeletePayout, validateTestDataDeletionBatch } from "../_shared/test-data-policy.ts";
@@ -12,6 +14,9 @@ type AdminConsoleAction =
   | "businesses.action"
   | "users.list"
   | "users.action"
+  | "support.workspace.start"
+  | "support.workspace.snapshot"
+  | "support.workspace.end"
   | "vendors.list"
   | "subscriptions.list"
   | "subscriptions.update"
@@ -91,6 +96,18 @@ const asNullableNumber = (value: unknown) => {
   return null;
 };
 const asRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
+const readJwtClaims = (authorization: string) => {
+  try {
+    const token = authorization.replace(/^Bearer\s+/i, "").trim();
+    const payloadSegment = token.split(".")[1];
+    if (!payloadSegment) return null;
+    const normalized = payloadSegment.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    return asRecord(JSON.parse(atob(padded)));
+  } catch {
+    return null;
+  }
+};
 const isClearlyTestAuthUser = (authUser: AuthUserRecord) => {
   const userMetadata = asRecord(authUser.user_metadata ?? {});
   const appMetadata = asRecord(authUser.app_metadata ?? {});
@@ -1186,7 +1203,7 @@ const buildUserRows = async (adminClient: ReturnType<typeof createClient>, searc
   const [userOverridesResponse, businessMembersResponse, businessesResponse, authUsers] = await Promise.all([
     adminClient.from("user_admin_overrides").select("user_id, status"),
     adminClient.from("business_members").select("user_id, role, business_id, status"),
-    adminClient.from("businesses").select("id, name"),
+    adminClient.from("businesses").select("id, name, owner_user_id"),
     listAllAuthUsers(adminClient),
   ]);
 
@@ -1195,6 +1212,7 @@ const buildUserRows = async (adminClient: ReturnType<typeof createClient>, searc
   if (businessesResponse.error) throw businessesResponse.error;
 
   const businessNameById = new Map((businessesResponse.data ?? []).map((business) => [asString(business.id), asString(business.name)]));
+  const businessOwnerById = new Map((businessesResponse.data ?? []).map((business) => [asString(business.id), asString(business.owner_user_id)]));
   const overrideByUserId = new Map((userOverridesResponse.data ?? []).map((row) => [asString(row.user_id), asString(row.status)]));
   const membersByUserId = new Map<string, Array<Record<string, unknown>>>();
 
@@ -1208,6 +1226,20 @@ const buildUserRows = async (adminClient: ReturnType<typeof createClient>, searc
   return authUsers.map((authUser) => {
     const memberships = membersByUserId.get(authUser.id) ?? [];
     const workspaceNames = memberships.map((membership) => businessNameById.get(asString(membership.business_id)) ?? "Workspace");
+    const workspaceOptions = memberships
+      .filter((membership) => asString(membership.status) === "active" || businessOwnerById.get(asString(membership.business_id)) === authUser.id)
+      .map((membership) => ({
+        businessId: asString(membership.business_id),
+        businessName: businessNameById.get(asString(membership.business_id)) ?? "Workspace",
+      }))
+      .filter((workspace) => workspace.businessId);
+    const accessibleBusinessIds = new Set(workspaceOptions.map((workspace) => workspace.businessId));
+    for (const [businessId, ownerUserId] of businessOwnerById) {
+      if (ownerUserId === authUser.id && !accessibleBusinessIds.has(businessId)) {
+        workspaceOptions.push({ businessId, businessName: businessNameById.get(businessId) ?? "Workspace" });
+        workspaceNames.push(businessNameById.get(businessId) ?? "Workspace");
+      }
+    }
     const role = asString(memberships[0]?.role) || "viewer";
     const authFactors = Array.isArray((authUser.app_metadata ?? {}).providers)
       ? (authUser.app_metadata?.providers as unknown[])
@@ -1224,6 +1256,7 @@ const buildUserRows = async (adminClient: ReturnType<typeof createClient>, searc
       status: (overrideByUserId.get(authUser.id) || (authUser.last_sign_in_at ? "active" : "inactive")) as "active" | "inactive" | "suspended",
       userId: authUser.id,
       workspaces: workspaceNames,
+      workspaceOptions,
     };
   }).filter((row) => {
     if (!search) {
@@ -1478,6 +1511,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 64 * 1024, request, requireJson: true });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -1528,12 +1563,61 @@ Deno.serve(async (request) => {
   let requestBody: AdminConsoleRequest;
 
   try {
-    requestBody = (await request.json()) as AdminConsoleRequest;
+    const parsedRequestBody = await request.json();
+    if (!isJsonRecord(parsedRequestBody)) return json({ error: "The admin console request body is invalid." }, 400);
+    requestBody = parsedRequestBody as unknown as AdminConsoleRequest;
   } catch {
     return json({ error: "The admin console request body is invalid." }, 400);
   }
 
+  if (typeof requestBody.action !== "string" || requestBody.action.length < 1 || requestBody.action.length > 120) {
+    return json({ error: "The admin action is invalid." }, 400);
+  }
+  if (requestBody.payload != null && !isJsonRecord(requestBody.payload)) {
+    return json({ error: "The admin action payload is invalid." }, 400);
+  }
+
   const payload = requestBody.payload ?? {};
+  const highImpactAction = isHighImpactAdminAction(requestBody.action);
+  const rateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: user.id,
+    adminClient,
+    corsHeaders,
+    maxRequests: highImpactAction ? 12 : 90,
+    request,
+    scope: `admin-console:${requestBody.action}`,
+    windowSeconds: 60,
+  });
+  if (rateLimitResponse) return rateLimitResponse;
+
+  if (requestBody.action.startsWith("support.workspace.")) {
+    const [assuranceResponse, factorsResponse] = await Promise.all([
+      requestClient.auth.mfa.getAuthenticatorAssuranceLevel(),
+      requestClient.auth.mfa.listFactors(),
+    ]);
+
+    if (assuranceResponse.error || factorsResponse.error) {
+      return json({ error: "Could not verify the admin MFA state. Refresh the admin session and try again." }, 503);
+    }
+
+    const assurance = assuranceResponse.data;
+    const hasVerifiedFactor = factorsResponse.data.all.some((factor) => factor.status === "verified");
+    const requiresMfa = hasVerifiedFactor
+      && assurance.currentLevel !== assurance.nextLevel
+      && assurance.nextLevel === "aal2";
+
+    if (requiresMfa) {
+      const claims = readJwtClaims(authHeader);
+      const authSessionId = asString(claims?.session_id);
+      const recoveryResponse = authSessionId
+        ? await requestClient.rpc("has_mfa_recovery_session", { p_session_id: authSessionId })
+        : { data: false, error: null };
+
+      if (recoveryResponse.error || recoveryResponse.data !== true) {
+        return json({ error: "Verify your authenticator before opening a workspace verification session." }, 403);
+      }
+    }
+  }
 
   try {
     switch (requestBody.action) {
@@ -1909,24 +1993,305 @@ Deno.serve(async (request) => {
         }
 
         if (action === "impersonate") {
-          await insertAdminAuditLog({
-            action: "admin_impersonate_start",
-            actorUserId: user.id,
-            adminClient,
-            businessId,
-            detail: { business_id: businessId },
-            entityId: businessId,
-            entityType: "business",
-            summary: "Admin impersonation started",
-          });
-
-          return json({
-            expiresInMinutes: 30,
-            launchUrl: `/dashboard?admin_impersonate=true&business_id=${encodeURIComponent(businessId)}`,
-          });
+          return json({ error: "Workspace access now requires a reason and a read-only support session." }, 400);
         }
 
         return json({ error: "Unsupported business action." }, 400);
+      }
+
+      case "support.workspace.start": {
+        if (asString(adminAccess.role) !== "super_admin") {
+          return json({ error: "Only super admins can open workspace verification sessions." }, 403);
+        }
+
+        const businessId = asString(payload.businessId).trim();
+        const requestedTargetUserId = asString(payload.targetUserId).trim();
+        const reason = asString(payload.reason).trim();
+
+        if (!businessId || reason.length < 12 || reason.length > 500) {
+          return json({ error: "Choose a workspace and enter a reason between 12 and 500 characters." }, 400);
+        }
+
+        const businessResponse = await adminClient
+          .from("businesses")
+          .select("id, name, owner_user_id")
+          .eq("id", businessId)
+          .maybeSingle();
+
+        if (businessResponse.error) throw businessResponse.error;
+        if (!businessResponse.data) return json({ error: "Workspace not found." }, 404);
+
+        const targetUserId = requestedTargetUserId || asString(businessResponse.data.owner_user_id);
+        const isOwner = targetUserId === asString(businessResponse.data.owner_user_id);
+
+        if (!isOwner) {
+          const membershipResponse = await adminClient
+            .from("business_members")
+            .select("id")
+            .eq("business_id", businessId)
+            .eq("user_id", targetUserId)
+            .eq("status", "active")
+            .maybeSingle();
+
+          if (membershipResponse.error) throw membershipResponse.error;
+          if (!membershipResponse.data) return json({ error: "That user does not have active access to this workspace." }, 403);
+        }
+
+        const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+        const sessionResponse = await adminClient
+          .from("admin_workspace_support_sessions")
+          .insert({
+            admin_user_id: user.id,
+            business_id: businessId,
+            expires_at: expiresAt,
+            reason,
+            target_user_id: targetUserId,
+          })
+          .select("id, expires_at")
+          .single();
+
+        if (sessionResponse.error) throw sessionResponse.error;
+
+        const startAuditResponse = await adminClient.from("audit_logs").insert({
+          action: "admin_workspace_support_started",
+          actor_user_id: user.id,
+          business_id: businessId,
+          detail: {
+            admin_action: true,
+            expires_at: expiresAt,
+            reason,
+            support_session_id: asString(sessionResponse.data.id),
+            target_user_id: targetUserId,
+          },
+          entity_id: asString(sessionResponse.data.id),
+          entity_type: "admin_workspace_support_session",
+          summary: "Admin opened read-only workspace verification",
+        });
+        if (startAuditResponse.error) {
+          await adminClient
+            .from("admin_workspace_support_sessions")
+            .update({ ended_at: new Date().toISOString() })
+            .eq("id", asString(sessionResponse.data.id))
+            .eq("admin_user_id", user.id);
+          throw startAuditResponse.error;
+        }
+
+        return json({
+          expiresAt: asString(sessionResponse.data.expires_at),
+          sessionId: asString(sessionResponse.data.id),
+          workspaceName: asString(businessResponse.data.name),
+        });
+      }
+
+      case "support.workspace.snapshot": {
+        if (asString(adminAccess.role) !== "super_admin") {
+          return json({ error: "Only super admins can view workspace verification sessions." }, 403);
+        }
+
+        const sessionId = asString(payload.sessionId).trim();
+        if (!sessionId) return json({ error: "Support session id is required." }, 400);
+
+        const sessionResponse = await adminClient
+          .from("admin_workspace_support_sessions")
+          .select("id, admin_user_id, target_user_id, business_id, reason, expires_at, ended_at")
+          .eq("id", sessionId)
+          .eq("admin_user_id", user.id)
+          .maybeSingle();
+
+        if (sessionResponse.error) throw sessionResponse.error;
+        const supportSession = sessionResponse.data;
+        if (!supportSession || supportSession.ended_at) {
+          return json({ error: "This verification session has ended or is unavailable." }, 404);
+        }
+        if (new Date(asString(supportSession.expires_at)).getTime() <= Date.now()) {
+          return json({ error: "This verification session has expired. Start a new session to continue." }, 410);
+        }
+
+        const businessId = asString(supportSession.business_id);
+        const targetUserId = asString(supportSession.target_user_id);
+        const [business, subscription, members, invoices, bills, customers, vendors, payments, wallet, targetProfile, targetAuth] = await Promise.all([
+          adminClient.from("businesses").select("id, name, legal_name, email, phone, address, default_currency, created_at").eq("id", businessId).maybeSingle(),
+          adminClient.from("business_subscriptions").select("plan, status, amount, currency, billing_cycle, next_renewal_at, provider, updated_at").eq("business_id", businessId).maybeSingle(),
+          adminClient.from("business_members").select("id, user_id, role, status, joined_at").eq("business_id", businessId).order("joined_at", { ascending: true }),
+          adminClient.from("invoices").select("id, invoice_number, issue_date, due_date, status, total_amount, amount_paid, balance_due, currency, created_at", { count: "exact" }).eq("business_id", businessId).order("created_at", { ascending: false }).limit(10),
+          adminClient.from("bills").select("id, bill_number, bill_date, due_date, status, total_amount, amount_paid, balance_due, currency, vendor_id, created_at", { count: "exact" }).eq("business_id", businessId).order("created_at", { ascending: false }).limit(10),
+          adminClient.from("customers").select("id, name, email, phone, created_at", { count: "exact" }).eq("business_id", businessId).order("created_at", { ascending: false }).limit(10),
+          adminClient.from("vendors").select("id, business_name, contact_name, email, phone, created_at", { count: "exact" }).eq("business_id", businessId).order("created_at", { ascending: false }).limit(10),
+          adminClient.from("payments").select("id, amount, status, payment_reference, paid_on, counterparty_name, created_at", { count: "exact" }).eq("business_id", businessId).order("created_at", { ascending: false }).limit(10),
+          adminClient.from("workspace_wallets").select("currency, balance, reserved_balance, available_balance, last_funded_at").eq("business_id", businessId).maybeSingle(),
+          adminClient.from("profiles").select("full_name").eq("id", targetUserId).maybeSingle(),
+          adminClient.auth.admin.getUserById(targetUserId),
+        ]);
+
+        for (const response of [business, subscription, members, invoices, bills, customers, vendors, payments, wallet, targetProfile]) {
+          if (response.error) throw response.error;
+        }
+        if (targetAuth.error) throw targetAuth.error;
+        const businessRecord = business.data;
+        if (!businessRecord) return json({ error: "Workspace not found." }, 404);
+
+        const memberIds = (members.data ?? []).map((member) => asString(member.user_id));
+        const profilesResponse = memberIds.length
+          ? await adminClient.from("profiles").select("id, full_name").in("id", memberIds)
+          : { data: [], error: null };
+        if (profilesResponse.error) throw profilesResponse.error;
+        const profileNameById = new Map((profilesResponse.data ?? []).map((profile) => [asString(profile.id), asNullableString(profile.full_name)]));
+        const now = new Date().toISOString();
+        const viewedResponse = await adminClient
+          .from("admin_workspace_support_sessions")
+          .update({ last_viewed_at: now })
+          .eq("id", sessionId)
+          .eq("admin_user_id", user.id)
+          .is("ended_at", null);
+        if (viewedResponse.error) throw viewedResponse.error;
+
+        return json({
+          business: {
+            address: asNullableString(businessRecord.address),
+            createdAt: asString(businessRecord.created_at),
+            currency: asString(businessRecord.default_currency) || "NGN",
+            email: asNullableString(businessRecord.email),
+            id: businessId,
+            legalName: asNullableString(businessRecord.legal_name),
+            name: asString(businessRecord.name),
+            phone: asNullableString(businessRecord.phone),
+          },
+          bills: (bills.data ?? []).map((row) => ({
+            amount: asNumber(row.total_amount),
+            amountPaid: asNumber(row.amount_paid),
+            billDate: asString(row.bill_date),
+            billNumber: asString(row.bill_number),
+            currency: asString(row.currency) || asString(businessRecord.default_currency) || "NGN",
+            dueDate: asNullableString(row.due_date),
+            id: asString(row.id),
+            status: asString(row.status),
+          })),
+          customers: (customers.data ?? []).map((row) => ({
+            createdAt: asString(row.created_at),
+            email: asNullableString(row.email),
+            id: asString(row.id),
+            name: asString(row.name),
+            phone: asNullableString(row.phone),
+          })),
+          invoices: (invoices.data ?? []).map((row) => ({
+            amount: asNumber(row.total_amount),
+            amountPaid: asNumber(row.amount_paid),
+            currency: asString(row.currency) || asString(businessRecord.default_currency) || "NGN",
+            dueDate: asNullableString(row.due_date),
+            id: asString(row.id),
+            invoiceNumber: asString(row.invoice_number),
+            issueDate: asString(row.issue_date),
+            status: asString(row.status),
+          })),
+          members: (members.data ?? []).map((row) => ({
+            joinedAt: asString(row.joined_at),
+            name: profileNameById.get(asString(row.user_id)) ?? "Workspace member",
+            role: asString(row.role),
+            status: asString(row.status),
+          })),
+          payments: (payments.data ?? []).map((row) => ({
+            amount: asNumber(row.amount),
+            createdAt: asString(row.created_at),
+            currency: asString(businessRecord.default_currency) || "NGN",
+            id: asString(row.id),
+            paidOn: asNullableString(row.paid_on),
+            reference: asNullableString(row.payment_reference),
+            status: asString(row.status),
+            counterparty: asNullableString(row.counterparty_name),
+          })),
+          session: {
+            expiresAt: asString(supportSession.expires_at),
+            id: sessionId,
+            reason: asString(supportSession.reason),
+          },
+          stats: {
+            bills: bills.count ?? (bills.data ?? []).length,
+            customers: customers.count ?? (customers.data ?? []).length,
+            invoices: invoices.count ?? (invoices.data ?? []).length,
+            members: (members.data ?? []).length,
+            payments: payments.count ?? (payments.data ?? []).length,
+            vendors: vendors.count ?? (vendors.data ?? []).length,
+          },
+          subscription: subscription.data ? {
+            amount: asNumber(subscription.data.amount),
+            billingCycle: asString(subscription.data.billing_cycle),
+            currency: asString(subscription.data.currency) || asString(businessRecord.default_currency) || "NGN",
+            nextRenewalAt: asNullableString(subscription.data.next_renewal_at),
+            plan: asString(subscription.data.plan),
+            provider: asString(subscription.data.provider),
+            status: asString(subscription.data.status),
+            updatedAt: asString(subscription.data.updated_at),
+          } : null,
+          target: {
+            email: asNullableString(targetAuth.data.user.email),
+            fullName: asNullableString(targetProfile.data?.full_name)
+              ?? asNullableString(targetAuth.data.user.user_metadata?.name),
+            userId: targetUserId,
+          },
+          vendors: (vendors.data ?? []).map((row) => ({
+            businessName: asString(row.business_name),
+            contactName: asNullableString(row.contact_name),
+            createdAt: asString(row.created_at),
+            email: asNullableString(row.email),
+            id: asString(row.id),
+            phone: asNullableString(row.phone),
+          })),
+          wallet: wallet.data ? {
+            availableBalance: asNumber(wallet.data.available_balance),
+            balance: asNumber(wallet.data.balance),
+            currency: asString(wallet.data.currency) || "NGN",
+            lastFundedAt: asNullableString(wallet.data.last_funded_at),
+            reservedBalance: asNumber(wallet.data.reserved_balance),
+          } : null,
+        });
+      }
+
+      case "support.workspace.end": {
+        if (asString(adminAccess.role) !== "super_admin") {
+          return json({ error: "Only super admins can end workspace verification sessions." }, 403);
+        }
+
+        const sessionId = asString(payload.sessionId).trim();
+        if (!sessionId) return json({ error: "Support session id is required." }, 400);
+
+        const sessionResponse = await adminClient
+          .from("admin_workspace_support_sessions")
+          .select("id, business_id, target_user_id, reason, ended_at")
+          .eq("id", sessionId)
+          .eq("admin_user_id", user.id)
+          .maybeSingle();
+        if (sessionResponse.error) throw sessionResponse.error;
+        if (!sessionResponse.data) return json({ error: "Support session not found." }, 404);
+        if (sessionResponse.data.ended_at) return json({ ok: true });
+
+        const endedAt = new Date().toISOString();
+        const updateResponse = await adminClient
+          .from("admin_workspace_support_sessions")
+          .update({ ended_at: endedAt })
+          .eq("id", sessionId)
+          .eq("admin_user_id", user.id)
+          .is("ended_at", null)
+          .select("id")
+          .maybeSingle();
+        if (updateResponse.error) throw updateResponse.error;
+        if (!updateResponse.data) return json({ ok: true });
+
+        const endAuditResponse = await adminClient.from("audit_logs").insert({
+          action: "admin_workspace_support_ended",
+          actor_user_id: user.id,
+          business_id: asString(sessionResponse.data.business_id),
+          detail: {
+            admin_action: true,
+            reason: asString(sessionResponse.data.reason),
+            support_session_id: sessionId,
+            target_user_id: asString(sessionResponse.data.target_user_id),
+          },
+          entity_id: sessionId,
+          entity_type: "admin_workspace_support_session",
+          summary: "Admin ended read-only workspace verification",
+        });
+        if (endAuditResponse.error) throw endAuditResponse.error;
+        return json({ ok: true });
       }
 
       case "users.list": {
@@ -4271,7 +4636,7 @@ Deno.serve(async (request) => {
         return json({ error: "Unsupported admin action." }, 400);
     }
   } catch (error) {
-    console.error("admin-console error", error);
+    logSafeEdgeError("admin-console error", error);
     return json(
       {
         error: error instanceof Error ? error.message : "The admin console request failed.",

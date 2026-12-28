@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { recordFinanceAuditLog } from "../_shared/finance-audit.ts";
 import { notifyFinanceUsers } from "../_shared/finance-notifications.ts";
 import { deliverPaymentReceipt } from "../_shared/payment-receipts.ts";
@@ -481,7 +482,7 @@ const notifyPayoutStatus = async ({
       type: "payment",
     });
   } catch (notificationError) {
-    console.error("paystack-webhook payout notification failure", notificationError);
+    logSafeEdgeError("paystack-webhook payout notification failure", notificationError);
   }
 };
 
@@ -766,6 +767,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders: {}, maxBytes: 256 * 1024, request, requireJson: true });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -789,7 +792,9 @@ Deno.serve(async (request) => {
 
   let payload: PaystackWebhookEvent;
   try {
-    payload = JSON.parse(body) as PaystackWebhookEvent;
+    const parsedPayload: unknown = JSON.parse(body);
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The webhook payload is invalid." }, 400);
+    payload = parsedPayload as unknown as PaystackWebhookEvent;
   } catch {
     return json({ error: "The webhook payload is invalid." }, 400);
   }
@@ -1076,7 +1081,7 @@ Deno.serve(async (request) => {
             paymentId: existingPayment.id,
           });
         } catch (receiptError) {
-          console.error("Unable to deliver payment receipt", receiptError);
+          logSafeEdgeError("Unable to deliver payment receipt", receiptError);
         }
 
         await updateWebhookEvent({
@@ -1433,7 +1438,7 @@ Deno.serve(async (request) => {
               type: notification.type,
             });
           } catch (notificationError) {
-            console.error("Unable to create subscription payment failure notifications", notificationError);
+            logSafeEdgeError("Unable to create subscription payment failure notifications", notificationError);
           }
         }
       } else {
@@ -1488,14 +1493,7 @@ Deno.serve(async (request) => {
       .filter(Boolean)
       .reduce((message, secret) => message.replaceAll(secret, "[redacted]"), details.message);
     const diagnostic = `${processingStage}: ${safeMessage}`;
-    console.error("paystack-webhook processing failed", {
-      eventId: webhookEventId,
-      eventType,
-      errorCode: details.code,
-      errorName: details.name,
-      errorMessage: safeMessage,
-      processingStage,
-    });
+    logSafeEdgeError("paystack-webhook processing failed", error);
     await updateWebhookEvent({
       errorMessage: diagnostic,
       status: "failed",

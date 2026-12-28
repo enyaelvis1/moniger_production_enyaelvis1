@@ -24,6 +24,19 @@ describe("paystack subscription switching", () => {
     ).toBe("current");
   });
 
+  it("treats a changed amount on the same plan and cycle as repricing", () => {
+    expect(
+      getManagedSubscriptionSwitchKind({
+        currentAmount: 29000,
+        currentBillingCycle: "monthly",
+        currentPlan: "growth",
+        nextAmount: 5000,
+        nextBillingCycle: "monthly",
+        nextPlan: "growth",
+      }),
+    ).toBe("repricing");
+  });
+
   it("classifies growth to business as an upgrade", () => {
     expect(
       getManagedSubscriptionSwitchKind({
