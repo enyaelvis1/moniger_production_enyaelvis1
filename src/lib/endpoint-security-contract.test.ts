@@ -119,6 +119,25 @@ describe("Supabase Edge Function security contracts", () => {
     expect(migration).toContain("public.admin_workspace_support_session_access(p_business_id, null)");
   });
 
+  it("keeps the support auth session alive for handoff and revokes it after support ends", () => {
+    const adminSource = getFunctionSource("admin-console");
+    const tokenFactoryStart = adminSource.indexOf("const createAdminWorkspaceSupportAccessToken");
+    const tokenFactoryEnd = adminSource.indexOf("const getAnnouncementStatus", tokenFactoryStart);
+    const tokenFactory = adminSource.slice(tokenFactoryStart, tokenFactoryEnd);
+    const supportSource = getFunctionSource("workspace-support-session");
+    const endActionIndex = supportSource.indexOf('if (action === "end")');
+    const endRecordIndex = supportSource.indexOf(".update({ ended_at: endedAt })", endActionIndex);
+    const revokeIndex = supportSource.indexOf('adminClient.auth.admin.signOut(accessToken, "local")', endActionIndex);
+    const expiryGuardIndex = supportSource.indexOf("session.expires_at", endActionIndex);
+
+    expect(tokenFactory).toContain("verificationResponse.data.session");
+    expect(tokenFactory).not.toContain("auth.admin.signOut");
+    expect(endActionIndex).toBeGreaterThan(-1);
+    expect(endRecordIndex).toBeGreaterThan(endActionIndex);
+    expect(revokeIndex).toBeGreaterThan(endRecordIndex);
+    expect(expiryGuardIndex).toBeGreaterThan(revokeIndex);
+  });
+
   it("keeps the rate-limit database state private and its RPC atomic", () => {
     const migration = readFileSync(resolve(process.cwd(), "supabase/migrations/20261227130000_add_edge_function_rate_limits.sql"), "utf8");
     expect(migration).toMatch(/primary key\s*\(scope, subject_hash\)/i);

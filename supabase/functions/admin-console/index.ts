@@ -897,9 +897,9 @@ const createAdminWorkspaceSupportAccessToken = async ({
       throw new Error("The workspace support session token was missing its scoped support claims.");
     }
 
+    // Keep this short-lived session active until the browser tab has accepted it.
+    // The workspace-support endpoint revokes it when the audited support session ends.
     accessToken = supportSession.access_token;
-    const revokeRefreshTokenResponse = await adminClient.auth.admin.signOut(accessToken, "local");
-    if (revokeRefreshTokenResponse.error) throw revokeRefreshTokenResponse.error;
   } catch (error) {
     sessionCreationError = error;
     sessionCreationFailed = true;
