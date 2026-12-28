@@ -44,6 +44,7 @@ export type WorkspaceSubscriptionActionResult =
   };
 
 export type SubscriptionCatalogEntry = {
+  amount: number;
   defaultBillingCycle: SubscriptionBillingCycle;
   description: string;
   features: string[];
@@ -57,6 +58,7 @@ const subscriptionBillingCycles = new Set<SubscriptionBillingCycle>(["monthly", 
 
 export const defaultSubscriptionCatalog: SubscriptionCatalog = {
   business: {
+    amount: 8000,
     defaultBillingCycle: "monthly",
     description: "Advanced finance operations for teams that need scale, permissions, and guided rollout.",
     features: [
@@ -68,6 +70,7 @@ export const defaultSubscriptionCatalog: SubscriptionCatalog = {
     priceLabel: "NGN 8,000/mo",
   },
   growth: {
+    amount: 5000,
     defaultBillingCycle: "monthly",
     description: "Full finance operations for growing teams, with bills, reporting, collaboration, and spreadsheet tools.",
     features: [
@@ -80,6 +83,7 @@ export const defaultSubscriptionCatalog: SubscriptionCatalog = {
     priceLabel: "NGN 5,000/mo",
   },
   starter: {
+    amount: 0,
     defaultBillingCycle: "free",
     description: "Core invoicing and payment tracking for small businesses getting started with a cleaner operating system.",
     features: [
@@ -111,6 +115,7 @@ const normalizeSubscriptionCatalogEntry = (
   entry: Partial<SubscriptionCatalogEntry> | null | undefined,
   fallback: SubscriptionCatalogEntry,
 ): SubscriptionCatalogEntry => ({
+  amount: typeof entry?.amount === "number" && Number.isFinite(entry.amount) && entry.amount >= 0 ? entry.amount : fallback.amount,
   defaultBillingCycle:
     entry?.defaultBillingCycle && isSubscriptionBillingCycle(entry.defaultBillingCycle)
       ? entry.defaultBillingCycle

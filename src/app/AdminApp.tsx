@@ -14,6 +14,7 @@ const AdminBusinessInvoicesPage = lazyWithReload(() => import("@/admin/pages/Adm
 const AdminBanksPage = lazyWithReload(() => import("@/admin/pages/AdminBanksPage"));
 const AdminCategoriesPage = lazyWithReload(() => import("@/admin/pages/AdminCategoriesPage"));
 const AdminUsersPage = lazyWithReload(() => import("@/admin/pages/AdminUsersPage"));
+const AdminWorkspaceVerificationPage = lazyWithReload(() => import("@/admin/pages/AdminWorkspaceVerificationPage"));
 const AdminSubscriptionsPage = lazyWithReload(() => import("@/admin/pages/AdminSubscriptionsPage"));
 const AdminPaymentsPage = lazyWithReload(() => import("@/admin/pages/AdminPaymentsPage"));
 const AdminReceivablesPage = lazyWithReload(() => import("@/admin/pages/AdminReceivablesPage"));
@@ -41,6 +42,7 @@ const AdminApp = () => (
             <Route path="categories" element={<AdminCategoriesPage />} />
             <Route path="businesses/:businessId/invoices" element={<AdminBusinessInvoicesPage />} />
             <Route path="users" element={<AdminUsersPage />} />
+            <Route path="workspace-verification/:sessionId" element={<AdminWorkspaceVerificationPage />} />
             <Route path="subscriptions" element={<AdminSubscriptionsPage />} />
             <Route path="payments" element={<AdminPaymentsPage />} />
             <Route path="receivables" element={<AdminReceivablesPage />} />

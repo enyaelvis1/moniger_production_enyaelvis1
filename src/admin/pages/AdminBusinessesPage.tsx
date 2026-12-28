@@ -7,7 +7,6 @@ import {
   MoreVertical,
   Search,
   ShieldAlert,
-  UserCheck,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -51,6 +50,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useAdminAccess } from "@/admin/components/AdminRoute";
+import { Textarea } from "@/components/ui/textarea";
 import { createExportFileName, downloadCsvFile, downloadJsonFile } from "@/lib/export";
 import {
   AdminBadge,
@@ -93,7 +94,7 @@ const toneByStatus = {
 
 type PendingAction =
   | { businessId: string; businessName: string; type: "delete" }
-  | { businessId: string; businessName: string; type: "impersonate" };
+  | { businessId: string; businessName: string; type: "support_view" };
 
 type AdminSplitFormState = {
   currency: string;
@@ -141,13 +142,17 @@ const payoutStatusLabel = (status: string | null | undefined) => {
 
 const IconButton = ({
   children,
+  label,
   onClick,
 }: {
   children: React.ReactNode;
+  label: string;
   onClick: () => void;
 }) => (
   <button
     type="button"
+    aria-label={label}
+    title={label}
     onClick={onClick}
     className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/60 transition-colors hover:bg-white/10 hover:text-white"
   >
@@ -158,6 +163,7 @@ const IconButton = ({
 const AdminBusinessesPage = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { role } = useAdminAccess();
   const isMobile = useIsMobile();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -166,6 +172,7 @@ const AdminBusinessesPage = () => {
   const [selectedBusinessId, setSelectedBusinessId] = useState<string | null>(null);
   const [selectedBusinessIds, setSelectedBusinessIds] = useState<string[]>([]);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [supportReason, setSupportReason] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [payoutApprovalThreshold, setPayoutApprovalThreshold] = useState("");
   const [payoutLimitPerTransaction, setPayoutLimitPerTransaction] = useState("");
@@ -245,7 +252,17 @@ const AdminBusinessesPage = () => {
 
   const handleBusinessAction = async (businessId: string, type: string, message?: string, payload?: Record<string, unknown>) => {
     try {
-      const result = await invokeAdminConsole<{ launchUrl?: string; ok?: boolean }>("businesses.action", {
+      if (type === "support_view") {
+        const result = await invokeAdminConsole<{ sessionId: string }>("support.workspace.start", {
+          businessId,
+          reason: supportReason.trim(),
+        });
+        setPendingAction(null);
+        navigate(`/admin/workspace-verification/${encodeURIComponent(result.sessionId)}`);
+        return;
+      }
+
+      await invokeAdminConsole<{ ok?: boolean }>("businesses.action", {
         businessId,
         message,
         ...payload,
@@ -253,10 +270,6 @@ const AdminBusinessesPage = () => {
       });
       await businessesQuery.refetch();
       await detailQuery.refetch();
-
-      if (type === "impersonate" && result.launchUrl) {
-        window.open(result.launchUrl, "_blank", "noopener,noreferrer");
-      }
 
       toast({
         title: "Business updated",
@@ -611,12 +624,17 @@ const AdminBusinessesPage = () => {
                   <td className="px-3 py-3 sm:px-4"><AdminBadge tone={toneByStatus[business.status]}>{business.status}</AdminBadge></td>
                   <td className="px-3 py-3 sm:px-4">
                     <div className="flex items-center gap-2">
-                      <IconButton onClick={() => setSelectedBusinessId(business.businessId)}>
+                      <IconButton label={`View ${business.businessName}`} onClick={() => setSelectedBusinessId(business.businessId)}>
                         <Eye size={14} aria-hidden="true" />
                       </IconButton>
-                      <IconButton onClick={() => setPendingAction({ businessId: business.businessId, businessName: business.businessName, type: "impersonate" })}>
-                        <UserCheck size={14} aria-hidden="true" />
-                      </IconButton>
+                      {role === "super_admin" ? (
+                        <IconButton label={`Open read-only verification for ${business.businessName}`} onClick={() => {
+                          setSupportReason("");
+                          setPendingAction({ businessId: business.businessId, businessName: business.businessName, type: "support_view" });
+                        }}>
+                          <Eye size={14} aria-hidden="true" />
+                        </IconButton>
+                      ) : null}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button
@@ -1144,14 +1162,27 @@ const AdminBusinessesPage = () => {
         <DialogContent className="border-white/10 bg-[#161E2E] text-[#F1F5F9]">
           <DialogHeader>
             <DialogTitle>
-              {pendingAction?.type === "impersonate" ? "Impersonate this workspace?" : "Delete business account?"}
+              {pendingAction?.type === "support_view" ? "Open read-only workspace verification?" : "Delete business account?"}
             </DialogTitle>
             <DialogDescription className="text-white/45">
-              {pendingAction?.type === "impersonate"
-                ? `You will be signed in as ${pendingAction.businessName} in a new tab. All actions you take will be logged under your admin account. This session expires in 30 minutes.`
+              {pendingAction?.type === "support_view"
+                ? `Your admin account stays signed in. You can inspect ${pendingAction.businessName} for up to 20 minutes; changes and money movement are blocked. The session is audited.`
                 : `This will permanently delete ${pendingAction?.businessName}. This action is destructive and should only be used for confirmed removals.`}
             </DialogDescription>
           </DialogHeader>
+          {pendingAction?.type === "support_view" ? (
+            <div className="space-y-2">
+              <label htmlFor="business-support-reason" className="text-sm font-medium text-white/75">Verification reason</label>
+              <Textarea
+                id="business-support-reason"
+                value={supportReason}
+                onChange={(event) => setSupportReason(event.target.value.slice(0, 500))}
+                placeholder="Describe the support or verification request..."
+                className="min-h-[96px] border-white/10 bg-[#0F1621] text-white placeholder:text-white/30"
+              />
+              <p className="text-xs text-white/40">Enter at least 12 characters. {supportReason.trim().length}/500</p>
+            </div>
+          ) : null}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setPendingAction(null)} className="border border-white/10 bg-white/5 text-white hover:bg-white/10">
               Cancel
@@ -1159,9 +1190,10 @@ const AdminBusinessesPage = () => {
             {pendingAction ? (
               <Button
                 onClick={() => void handleBusinessAction(pendingAction.businessId, pendingAction.type)}
+                disabled={pendingAction.type === "support_view" && supportReason.trim().length < 12}
                 className={pendingAction.type === "delete" ? "bg-[#EF4444] hover:bg-[#DC2626]" : "bg-[#3B82F6] hover:bg-[#2563EB]"}
               >
-                {pendingAction.type === "impersonate" ? "Open as this workspace" : "Delete account"}
+                {pendingAction.type === "support_view" ? "Start verification" : "Delete account"}
               </Button>
             ) : null}
           </DialogFooter>

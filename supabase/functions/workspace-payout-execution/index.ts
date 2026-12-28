@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { recordFinanceAuditLog } from "../_shared/finance-audit.ts";
 import { notifyFinanceUsers } from "../_shared/finance-notifications.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 
 type PayoutAction =
   | "self.request-payout"
@@ -212,33 +213,6 @@ const isTemporaryProviderFailure = (error: unknown) => {
 const getRetryDelayMinutes = (retryCount: number) => {
   const safeRetryCount = Math.max(0, Math.min(retryCount, 5));
   return Math.min(60, 5 * 2 ** safeRetryCount);
-};
-
-const enforcePayoutRateLimit = async ({
-  adminClient,
-  businessId,
-  userId,
-}: {
-  adminClient: ReturnType<typeof createClient>;
-  businessId: string;
-  userId: string;
-}) => {
-  const windowStart = new Date(Date.now() - 60_000).toISOString();
-  const recentAuditResponse = await adminClient
-    .from("audit_logs")
-    .select("id", { count: "exact" })
-    .eq("business_id", businessId)
-    .eq("actor_user_id", userId)
-    .in("action", ["payout.requested", "payout.scheduled"])
-    .gte("created_at", windowStart);
-
-  if (recentAuditResponse.error) {
-    throw recentAuditResponse.error;
-  }
-
-  if ((recentAuditResponse.count ?? 0) >= MAX_PAYOUT_REQUESTS_PER_MINUTE) {
-    throw new Error("Payout requests are temporarily rate limited. Please wait a moment before trying again.");
-  }
 };
 
 const recordPayoutAuditLog = async ({
@@ -688,7 +662,7 @@ const submitReservedPayout = async ({
       type: "payment",
     });
     } catch (notificationError) {
-      console.error("workspace-payout-execution notification failure", notificationError);
+      logSafeEdgeError("workspace-payout-execution notification failure", notificationError);
     }
   }
 
@@ -791,12 +765,6 @@ const handleRequestPayout = async ({
     return json({ error: "Paystack is not configured yet. Add PAYSTACK_SECRET_KEY to your Supabase Edge Function secrets." }, 500);
   }
 
-  await enforcePayoutRateLimit({
-    adminClient,
-    businessId: business.id,
-    userId,
-  });
-
   const payoutKey = idempotencyKey?.trim() || `bill-${bill.id}`;
   try {
     const reserveResult = await adminClient.rpc("reserve_workspace_payout", {
@@ -879,7 +847,7 @@ const handleRequestPayout = async ({
           type: "payment",
         });
       } catch (notificationError) {
-        console.error("workspace-payout-execution approval notification failure", notificationError);
+        logSafeEdgeError("workspace-payout-execution approval notification failure", notificationError);
       }
 
       return {
@@ -950,7 +918,7 @@ const handleRequestPayout = async ({
       });
 
       if (releaseResult.error) {
-        console.error("workspace-payout-execution release failure", releaseResult.error);
+        logSafeEdgeError("workspace-payout-execution release failure", releaseResult.error);
       }
     }
 
@@ -1262,12 +1230,6 @@ const handleSchedulePayout = async ({
     return json({ error: "We could not find a wallet for this workspace." }, 404);
   }
 
-  await enforcePayoutRateLimit({
-    adminClient,
-    businessId: business.id,
-    userId,
-  });
-
   const payoutKey = idempotencyKey?.trim() || `bill-schedule-${bill.id}`;
   const scheduleResult = await adminClient.rpc("schedule_workspace_payout", {
     p_amount: amountDue,
@@ -1351,7 +1313,7 @@ const handleSchedulePayout = async ({
           type: "payment",
         });
       } catch (notificationError) {
-        console.error("workspace-payout-execution approval notification failure", notificationError);
+        logSafeEdgeError("workspace-payout-execution approval notification failure", notificationError);
       }
 
       return json({
@@ -1376,7 +1338,7 @@ const handleSchedulePayout = async ({
         type: "payment",
       });
     } catch (notificationError) {
-      console.error("workspace-payout-execution schedule notification failure", notificationError);
+      logSafeEdgeError("workspace-payout-execution schedule notification failure", notificationError);
     }
 
     await recordPayoutAuditLog({
@@ -1415,7 +1377,7 @@ const handleSchedulePayout = async ({
     });
 
     if (releaseError) {
-      console.error("workspace-payout-execution schedule release failure", releaseError);
+      logSafeEdgeError("workspace-payout-execution schedule release failure", releaseError);
     }
 
     throw error;
@@ -1550,7 +1512,7 @@ const handleProcessDuePayouts = async ({
             type: "payment",
           });
         } catch (notificationError) {
-          console.error("workspace-payout-execution failure notification error", notificationError);
+          logSafeEdgeError("workspace-payout-execution failure notification error", notificationError);
         }
 
         await recordPayoutAuditLog({
@@ -1596,7 +1558,7 @@ const handleProcessDuePayouts = async ({
             type: "payment",
           });
         } catch (notificationError) {
-          console.error("workspace-payout-execution failure notification error", notificationError);
+          logSafeEdgeError("workspace-payout-execution failure notification error", notificationError);
         }
 
         await recordPayoutAuditLog({
@@ -1638,7 +1600,7 @@ const handleProcessDuePayouts = async ({
             type: "payment",
           });
         } catch (notificationError) {
-          console.error("workspace-payout-execution failure notification error", notificationError);
+          logSafeEdgeError("workspace-payout-execution failure notification error", notificationError);
         }
 
         await recordPayoutAuditLog({
@@ -1685,7 +1647,7 @@ const handleProcessDuePayouts = async ({
 
       results.push({ payoutId: payout.id, status: result.status, providerReference: result.providerReference });
     } catch (error) {
-      console.error("workspace-payout-execution due payout error", error);
+      logSafeEdgeError("workspace-payout-execution due payout error", error);
 
       if (isTemporaryProviderFailure(error)) {
         const retryCount = Number(payout.retry_count ?? 0) + 1;
@@ -1700,7 +1662,7 @@ const handleProcessDuePayouts = async ({
           });
 
           if (releaseError) {
-            console.error("workspace-payout-execution final retry release failure", releaseError);
+            logSafeEdgeError("workspace-payout-execution final retry release failure", releaseError);
           }
 
           try {
@@ -1713,7 +1675,7 @@ const handleProcessDuePayouts = async ({
               type: "payment",
             });
           } catch (notificationError) {
-            console.error("workspace-payout-execution failure notification error", notificationError);
+            logSafeEdgeError("workspace-payout-execution failure notification error", notificationError);
           }
 
           await recordPayoutAuditLog({
@@ -1756,7 +1718,7 @@ const handleProcessDuePayouts = async ({
         });
 
         if (releaseError) {
-          console.error("workspace-payout-execution due payout release failure", releaseError);
+          logSafeEdgeError("workspace-payout-execution due payout release failure", releaseError);
         }
 
         try {
@@ -1769,7 +1731,7 @@ const handleProcessDuePayouts = async ({
             type: "payment",
           });
         } catch (notificationError) {
-          console.error("workspace-payout-execution failure notification error", notificationError);
+          logSafeEdgeError("workspace-payout-execution failure notification error", notificationError);
         }
 
         await recordPayoutAuditLog({
@@ -1805,6 +1767,9 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request, requireJson: true });
+  if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")?.trim();
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY")?.trim();
@@ -1821,7 +1786,9 @@ Deno.serve(async (request) => {
 
   let payload: PayoutRequest;
   try {
-    payload = (await request.json()) as PayoutRequest;
+    const parsedPayload = await request.json();
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The payout request body is invalid." }, 400);
+    payload = parsedPayload as unknown as PayoutRequest;
   } catch {
     return json({ error: "The payout request body is invalid." }, 400);
   }
@@ -1845,6 +1812,17 @@ Deno.serve(async (request) => {
     if (!cronSecret || !providedSecret || providedSecret !== cronSecret) {
       return json({ error: "Unauthorized." }, 401);
     }
+
+    const cronRateLimitResponse = await enforceEdgeRateLimit({
+      actorKey: "cron",
+      adminClient,
+      corsHeaders,
+      maxRequests: 2,
+      request,
+      scope: "workspace-payout-execution:cron",
+      windowSeconds: 60,
+    });
+    if (cronRateLimitResponse) return cronRateLimitResponse;
 
     return await handleProcessDuePayouts({
       adminClient,
@@ -1878,6 +1856,18 @@ Deno.serve(async (request) => {
     return json({ error: "Only workspace owners, admins, or accountants can manage payouts." }, 403);
   }
 
+  const isPayoutInitiation = payload.action === "self.request-payout" || payload.action === "self.schedule-payout";
+  const userRateLimitResponse = await enforceEdgeRateLimit({
+    actorKey: `${business.id}:${user.id}`,
+    adminClient,
+    corsHeaders,
+    maxRequests: isPayoutInitiation ? MAX_PAYOUT_REQUESTS_PER_MINUTE : 20,
+    request,
+    scope: `workspace-payout-execution:${payload.action}`,
+    windowSeconds: 60,
+  });
+  if (userRateLimitResponse) return userRateLimitResponse;
+
   if (
     payload.action !== "self.release-payout" &&
     payload.action !== "self.cancel-scheduled-payout" &&
@@ -1901,8 +1891,8 @@ Deno.serve(async (request) => {
         bill,
         business,
         idempotencyKey: asNullableString(payload.idempotencyKey),
-          paystackSecretKey: getPaystackSecretKey(),
-          userId: user.id,
+        paystackSecretKey: getPaystackSecretKey(),
+        userId: user.id,
       });
     }
 
@@ -1926,7 +1916,7 @@ Deno.serve(async (request) => {
     return json({ error: "Scheduled payout time must be in the future." }, 400);
   }
 
-  return await handleSchedulePayout({
+      return await handleSchedulePayout({
         adminClient,
         bill,
         business,
@@ -2000,7 +1990,7 @@ Deno.serve(async (request) => {
       userId: user.id,
     });
   } catch (error) {
-    console.error("workspace-payout-execution error", error);
+    logSafeEdgeError("workspace-payout-execution error", error);
     return json({
       error: error instanceof Error ? error.message : "The payout execution handler failed.",
     }, 500);

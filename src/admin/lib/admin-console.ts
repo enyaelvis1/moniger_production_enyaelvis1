@@ -213,8 +213,93 @@ export type AdminUsersResponse = {
     status: "active" | "inactive" | "suspended";
     userId: string;
     workspaces: string[];
+    workspaceOptions?: Array<{ businessId: string; businessName: string }>;
   }>;
   total: number;
+};
+
+export type AdminWorkspaceSupportSnapshot = {
+  business: {
+    address: string | null;
+    createdAt: string;
+    currency: string;
+    email: string | null;
+    id: string;
+    legalName: string | null;
+    name: string;
+    phone: string | null;
+  };
+  bills: Array<{
+    amount: number;
+    amountPaid: number;
+    billDate: string;
+    billNumber: string;
+    currency: string;
+    dueDate: string | null;
+    id: string;
+    status: string;
+  }>;
+  customers: Array<{
+    createdAt: string;
+    email: string | null;
+    id: string;
+    name: string;
+    phone: string | null;
+  }>;
+  invoices: Array<{
+    amount: number;
+    amountPaid: number;
+    currency: string;
+    dueDate: string | null;
+    id: string;
+    invoiceNumber: string;
+    issueDate: string;
+    status: string;
+  }>;
+  members: Array<{
+    joinedAt: string;
+    name: string;
+    role: string;
+    status: string;
+  }>;
+  payments: Array<{
+    amount: number;
+    counterparty: string | null;
+    createdAt: string;
+    currency: string;
+    id: string;
+    paidOn: string | null;
+    reference: string | null;
+    status: string;
+  }>;
+  session: { expiresAt: string; id: string; reason: string };
+  stats: { bills: number; customers: number; invoices: number; members: number; payments: number; vendors: number };
+  subscription: {
+    amount: number;
+    billingCycle: string;
+    currency: string;
+    nextRenewalAt: string | null;
+    plan: string;
+    provider: string;
+    status: string;
+    updatedAt: string;
+  } | null;
+  target: { email: string | null; fullName: string | null; userId: string };
+  vendors: Array<{
+    businessName: string;
+    contactName: string | null;
+    createdAt: string;
+    email: string | null;
+    id: string;
+    phone: string | null;
+  }>;
+  wallet: {
+    availableBalance: number;
+    balance: number;
+    currency: string;
+    lastFundedAt: string | null;
+    reservedBalance: number;
+  } | null;
 };
 
 export type AdminVendorsResponse = {
@@ -528,6 +613,9 @@ export type AdminConsoleAction =
   | "businesses.action"
   | "users.list"
   | "users.action"
+  | "support.workspace.start"
+  | "support.workspace.snapshot"
+  | "support.workspace.end"
   | "vendors.list"
   | "subscriptions.list"
   | "subscriptions.update"

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 import { renderBrandedEmail } from "../_shared/branded-email.ts";
 import { buildSignupAlertSignaturePayload, isSignupAlertTimestampFresh, isValidSignupAlertUserId, verifySignupAlertSignature } from "../_shared/signup-alert-auth.ts";
 import { buildSignupAlertContext, buildSignupDeliveryUpdate, isDuplicateSignupAlertError } from "../_shared/signup-alert.ts";
@@ -19,6 +20,8 @@ const sendEmail = async ({ fromAddress, html, recipients, resendApiKey, subject,
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request, requireJson: true });
+  if (bodyLimitResponse) return bodyLimitResponse;
   const configuredSecret = Deno.env.get("SIGNUP_ALERT_INTERNAL_SECRET")?.trim() ?? "";
   const providedSecret = request.headers.get("x-signup-alert-secret")?.trim() ?? "";
   if (!configuredSecret || !providedSecret || providedSecret !== configuredSecret) {
@@ -28,13 +31,15 @@ Deno.serve(async (request) => {
   let adminClient: ReturnType<typeof createClient> | null = null;
   let signupEventId = "";
   try {
-    const payload = await request.json().catch(() => ({})) as Record<string, unknown>;
+    const parsedPayload = await request.json().catch(() => null);
+    if (!isJsonRecord(parsedPayload)) return genericAcceptedResponse();
+    const payload = parsedPayload;
     const userId = asString(payload.userId);
     const plan = asString(payload.plan);
     const nonce = asString(payload.nonce);
     const signature = asString(payload.signature);
     const issuedAt = typeof payload.issuedAt === "number" ? payload.issuedAt : Number(asString(payload.issuedAt));
-    if (!isValidSignupAlertUserId(userId) || !["starter", "growth", "business"].includes(plan) || !nonce || !isSignupAlertTimestampFresh({ issuedAt })) return genericAcceptedResponse();
+    if (!isValidSignupAlertUserId(userId) || !["starter", "growth", "business"].includes(plan) || !nonce || nonce.length > 128 || signature.length > 256 || !isSignupAlertTimestampFresh({ issuedAt })) return genericAcceptedResponse();
 
     const signaturePayload = buildSignupAlertSignaturePayload({ issuedAt, nonce, plan, userId });
     if (!(await verifySignupAlertSignature({ payload: signaturePayload, providedSignature: signature, secret: configuredSecret }))) {
@@ -56,7 +61,6 @@ Deno.serve(async (request) => {
     if (nonceResponse.error || nonceResponse.data !== true) return genericAcceptedResponse();
 
     const forwardedIp = request.headers.get("cf-connecting-ip")?.trim()
-      || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
       || `trusted-trigger:${userId}`;
     const rateLimitResponse = await adminClient.rpc("consume_signup_alert_rate_limit", {
       p_ip_key: forwardedIp,

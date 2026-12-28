@@ -2047,20 +2047,31 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
   const isMfaDisableBusy = isAnyMfaBusy || mfaDisablePending;
   const unverifiedMfaFactorCount = mfaFactors.filter((factor) => factor.status === "unverified").length;
   const currentWorkspacePlan: SubscriptionPlan | null = workspaceSubscriptionQuery.subscription?.plan ?? null;
+  const getPlanCatalog = (plan: SubscriptionPlan) => pricingCatalog?.[plan] ?? subscriptionCatalog[plan];
+  const currentSubscriptionPriceIsOutdated = Boolean(
+    currentWorkspacePlan &&
+    currentWorkspacePlan !== "starter" &&
+    workspaceSubscriptionQuery.subscription &&
+    workspaceSubscriptionQuery.subscription.amount !==
+      getPlanCatalog(currentWorkspacePlan).amount * (workspaceSubscriptionQuery.subscription.billingCycle === "annual" ? 12 : 1),
+  );
   const availableUpgradePlans: SubscriptionPlan[] =
     currentWorkspacePlan === "starter"
       ? ["growth", "business"]
       : currentWorkspacePlan === "growth"
-        ? ["business"]
-        : [];
+        ? [...(currentSubscriptionPriceIsOutdated ? (["growth"] as const) : []), "business"]
+        : currentWorkspacePlan === "business" && currentSubscriptionPriceIsOutdated
+          ? ["business"]
+          : [];
   const profileSubscriptionActionLabel = workspaceSubscriptionQuery.isLoading
     ? "Checking plan…"
     : workspaceSubscriptionQuery.isError
       ? "Retry plan check"
       : availableUpgradePlans.length > 0
-        ? "Upgrade now"
+        ? currentSubscriptionPriceIsOutdated
+          ? "Review subscription price"
+          : "Upgrade now"
         : "Manage subscription";
-  const getPlanCatalog = (plan: SubscriptionPlan) => pricingCatalog?.[plan] ?? subscriptionCatalog[plan];
   const visibleUpgradePlans: SubscriptionPlan[] = availableUpgradePlans;
 
   const handleProfileSubscriptionAction = () => {
@@ -2564,7 +2575,11 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
                   <DialogHeader>
                     <DialogTitle>Compare plans before upgrading</DialogTitle>
                     <DialogDescription>
-                      {currentWorkspacePlan ? (
+                      {currentWorkspacePlan && currentSubscriptionPriceIsOutdated ? (
+                        <>
+                          Your current {currentWorkspacePlan} subscription renews at ₦{workspaceSubscriptionQuery.subscription?.amount.toLocaleString("en-NG")}/{workspaceSubscriptionQuery.subscription?.billingCycle === "annual" ? "year" : "month"}. The current catalog price is {getPlanCatalog(currentWorkspacePlan).priceLabel}. Starting checkout will charge the new price and replace the old recurring subscription after Paystack confirms payment.
+                        </>
+                      ) : currentWorkspacePlan ? (
                         <>
                           Your current plan is{" "}
                           <span className="font-semibold text-foreground capitalize">{currentWorkspacePlan}</span>. Choose a
@@ -2628,7 +2643,7 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
 
                           <Button
                             type="button"
-                            disabled={isCurrentPlan || upgradePlanPending !== null}
+                            disabled={(isCurrentPlan && !currentSubscriptionPriceIsOutdated) || upgradePlanPending !== null}
                             onClick={() => void handleProfileSubscriptionUpgrade(plan)}
                             className={`mt-5 h-11 rounded-full px-4 text-sm font-semibold ${
                               plan === "business"
@@ -2638,6 +2653,8 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
                           >
                             {upgradePlanPending === plan ? (
                               <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : isCurrentPlan && currentSubscriptionPriceIsOutdated ? (
+                              `Move to ${planCatalog.priceLabel}`
                             ) : isCurrentPlan ? (
                               "Current plan"
                             ) : (
