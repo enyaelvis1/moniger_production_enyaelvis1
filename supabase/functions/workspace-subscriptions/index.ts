@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { verifyPaystackTransaction } from "../_shared/paystack.ts";
 import {
   createSubscriptionCheckoutReference,
@@ -354,7 +354,7 @@ const safeInsertAuditLog = async ({
       summary,
     });
   } catch (error) {
-    console.error("Unable to record workspace subscription audit log", error);
+    logSafeEdgeError("Unable to record workspace subscription audit log", error);
   }
 };
 
@@ -729,7 +729,7 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
-  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request });
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -750,7 +750,9 @@ Deno.serve(async (request) => {
 
   let payload: SubscriptionRequest;
   try {
-    payload = (await request.json()) as SubscriptionRequest;
+    const parsedPayload = await request.json();
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The workspace subscription request body is invalid." }, 400);
+    payload = parsedPayload as unknown as SubscriptionRequest;
   } catch {
     return json({ error: "The workspace subscription request body is invalid." }, 400);
   }
@@ -809,7 +811,7 @@ Deno.serve(async (request) => {
         }),
       );
     } catch (error) {
-      console.error("workspace-subscriptions public confirmation error", error);
+      logSafeEdgeError("workspace-subscriptions public confirmation error", error);
       return json(
         {
           error: error instanceof Error ? error.message : "We could not confirm this workspace subscription.",
@@ -1486,7 +1488,7 @@ Deno.serve(async (request) => {
       }),
     );
   } catch (error) {
-    console.error("workspace-subscriptions error", error);
+    logSafeEdgeError("workspace-subscriptions error", error);
     const errorMessage = error instanceof Error ? error.message : "The workspace subscription request failed.";
     const normalizedErrorMessage = errorMessage.toLowerCase();
     return json(

@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { getConfiguredAppBaseUrl } from "../_shared/app-base-url.ts";
 import { formatTemplateDate, normalizeTemplateLanguage, normalizeTemplateLocale, translateTemplate } from "../_shared/localization.ts";
 
@@ -262,7 +262,7 @@ Deno.serve(async (request) => {
         summary: values.summary,
       });
     } catch (auditError) {
-      console.error("Unable to record scheduled digest audit log", auditError);
+      logSafeEdgeError("Unable to record scheduled digest audit log", auditError);
     }
   };
 
@@ -293,7 +293,7 @@ Deno.serve(async (request) => {
 
       return data?.id ?? null;
     } catch (recordError) {
-      console.error("Unable to record scheduled digest email delivery", recordError);
+      logSafeEdgeError("Unable to record scheduled digest email delivery", recordError);
       return null;
     }
   };
@@ -325,7 +325,7 @@ Deno.serve(async (request) => {
 
       return data?.id ?? null;
     } catch (runError) {
-      console.error("Unable to record scheduled digest run", runError);
+      logSafeEdgeError("Unable to record scheduled digest run", runError);
       return null;
     }
   };

@@ -13,30 +13,85 @@ type EdgeRateLimitOptions = {
   windowSeconds: number;
 };
 
+export const isJsonRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const logSafeEdgeError = (context: string, error: unknown) => {
+  const value = typeof error === "object" && error !== null ? error as Record<string, unknown> : {};
+  const errorName = error instanceof Error ? error.name : typeof value.name === "string" ? value.name : undefined;
+  const safeName = errorName && /^[A-Za-z0-9_.-]{1,80}$/.test(errorName) ? errorName : undefined;
+  const safeCode = typeof value.code === "string" && /^[A-Z0-9_-]{1,40}$/i.test(value.code) ? value.code : undefined;
+  const safeStatus = typeof value.status === "number" && Number.isInteger(value.status) ? value.status : undefined;
+  console.error(context, {
+    ...(safeName ? { name: safeName.slice(0, 80) } : {}),
+    ...(safeCode ? { code: safeCode } : {}),
+    ...(safeStatus ? { status: safeStatus } : {}),
+  });
+};
+
 export const enforceRequestBodyLimit = async ({
   corsHeaders,
   maxBytes,
   request,
+  requireJson = false,
 }: {
   corsHeaders: HeadersInit;
   maxBytes: number;
   request: Request;
+  requireJson?: boolean;
 }): Promise<Response | null> => {
-  const declaredLength = Number(request.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+  if (requireJson && !/^application\/(?:[a-z0-9.+-]+\+)?json\b/i.test(request.headers.get("content-type") ?? "")) {
+    return new Response(JSON.stringify({ error: "Content-Type must be application/json." }), {
+      status: 415,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  const lengthHeader = request.headers.get("content-length");
+  const normalizedLength = lengthHeader?.trim() ?? null;
+  const declaredLength = normalizedLength === null ? null : Number(normalizedLength);
+  if (normalizedLength !== null && (!/^\d+$/.test(normalizedLength) || !Number.isSafeInteger(declaredLength))) {
+    return new Response(JSON.stringify({ error: "Invalid request body length." }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  if (declaredLength !== null && declaredLength > maxBytes) {
     return new Response(JSON.stringify({ error: "Request body is too large." }), {
       status: 413,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
 
-  return null;
+  if (!request.body) return null;
+
+  try {
+    const reader = request.clone().body?.getReader();
+    if (!reader) return null;
+    let totalBytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return null;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return new Response(JSON.stringify({ error: "Request body is too large." }), {
+          status: 413,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+  } catch {
+    return new Response(JSON.stringify({ error: "The request body could not be read." }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
 };
 
 const getRequestSubject = (request: Request) => {
-  const address = request.headers.get("cf-connecting-ip")?.trim()
-    || request.headers.get("x-real-ip")?.trim()
-    || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const address = request.headers.get("cf-connecting-ip")?.trim();
   return address ? `ip:${address}` : "ip:unavailable";
 };
 

@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { renderBrandedEmail } from "../_shared/branded-email.ts";
-import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -25,8 +25,6 @@ const hashValue = async (value: string) => {
 
 const getClientIp = (request: Request) =>
   request.headers.get("cf-connecting-ip")?.trim() ||
-  request.headers.get("x-real-ip")?.trim() ||
-  request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
   "unknown";
 
 const sendEmail = async ({
@@ -61,13 +59,15 @@ const sendEmail = async ({
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
-  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request });
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
   let adminClient: ReturnType<typeof createClient> | null = null;
   let contactMessageId = "";
   try {
-    const payload = await request.json().catch(() => ({})) as Record<string, unknown>;
+    const parsedPayload = await request.json().catch(() => null);
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The contact request body is invalid." }, 400);
+    const payload = parsedPayload;
     const fullName = asString(payload.fullName);
     const email = asString(payload.email).toLowerCase();
     const subject = asString(payload.subject);

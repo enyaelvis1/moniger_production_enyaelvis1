@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
+import { isHighImpactAdminAction } from "../_shared/admin-action-risk.ts";
 import { buildPasswordResetEmail } from "../_shared/auth-reset-email.ts";
 import { buildGlobalDataDeletionBulkConfirmation, canManageGlobalDataDeletion, globalDataDeletionConfirmation, selectNonSuperAdminUserIds } from "../_shared/global-data-deletion-policy.ts";
 import { buildBulkTestDataConfirmation, canManageTestData, isMarkedTestData, isSafeToDeletePayment, isSafeToDeletePayout, validateTestDataDeletionBatch } from "../_shared/test-data-policy.ts";
@@ -1510,7 +1511,7 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
-  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 64 * 1024, request });
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 64 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -1562,18 +1563,27 @@ Deno.serve(async (request) => {
   let requestBody: AdminConsoleRequest;
 
   try {
-    requestBody = (await request.json()) as AdminConsoleRequest;
+    const parsedRequestBody = await request.json();
+    if (!isJsonRecord(parsedRequestBody)) return json({ error: "The admin console request body is invalid." }, 400);
+    requestBody = parsedRequestBody as unknown as AdminConsoleRequest;
   } catch {
     return json({ error: "The admin console request body is invalid." }, 400);
   }
 
+  if (typeof requestBody.action !== "string" || requestBody.action.length < 1 || requestBody.action.length > 120) {
+    return json({ error: "The admin action is invalid." }, 400);
+  }
+  if (requestBody.payload != null && !isJsonRecord(requestBody.payload)) {
+    return json({ error: "The admin action payload is invalid." }, 400);
+  }
+
   const payload = requestBody.payload ?? {};
-  const isHighImpactAdminAction = /\.(delete|action|reconcile|export|save|mark|update|adminUser|quickAction|platformConfig|dangerAction|start|end)$/i.test(requestBody.action);
+  const highImpactAction = isHighImpactAdminAction(requestBody.action);
   const rateLimitResponse = await enforceEdgeRateLimit({
     actorKey: user.id,
     adminClient,
     corsHeaders,
-    maxRequests: isHighImpactAdminAction ? 12 : 90,
+    maxRequests: highImpactAction ? 12 : 90,
     request,
     scope: `admin-console:${requestBody.action}`,
     windowSeconds: 60,
@@ -4626,7 +4636,7 @@ Deno.serve(async (request) => {
         return json({ error: "Unsupported admin action." }, 400);
     }
   } catch (error) {
-    console.error("admin-console error", error);
+    logSafeEdgeError("admin-console error", error);
     return json(
       {
         error: error instanceof Error ? error.message : "The admin console request failed.",

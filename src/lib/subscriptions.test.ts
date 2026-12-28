@@ -17,6 +17,7 @@ describe("subscription helpers", () => {
       "Up to 3 customers",
       "Up to 3 vendors",
       "Basic payment tracking",
+      "Workspace funding",
       "Route invoice payments to your bank account",
       "Email support",
     ]);

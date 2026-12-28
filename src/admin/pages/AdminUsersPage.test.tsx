@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminUsersPage from "@/admin/pages/AdminUsersPage";
 
@@ -8,13 +9,19 @@ const {
   refetchMock,
   toastMock,
   useAdminConsoleQueryMock,
+  useAdminAccessMock,
   useIsMobileMock,
 } = vi.hoisted(() => ({
   invokeAdminConsoleMock: vi.fn(),
   refetchMock: vi.fn(),
   toastMock: vi.fn(),
   useAdminConsoleQueryMock: vi.fn(),
+  useAdminAccessMock: vi.fn(),
   useIsMobileMock: vi.fn(),
+}));
+
+vi.mock("@/admin/components/AdminRoute", () => ({
+  useAdminAccess: useAdminAccessMock,
 }));
 
 vi.mock("@/hooks/use-toast", () => ({
@@ -67,6 +74,7 @@ describe("AdminUsersPage", () => {
     refetchMock.mockReset();
     refetchMock.mockResolvedValue(undefined);
     toastMock.mockReset();
+    useAdminAccessMock.mockReturnValue({ role: "super_admin" });
     useIsMobileMock.mockReturnValue(false);
     useAdminConsoleQueryMock.mockReturnValue({
       data: {
@@ -79,7 +87,7 @@ describe("AdminUsersPage", () => {
   });
 
   it("asks for confirmation before deleting a user", async () => {
-    render(<AdminUsersPage />);
+    render(<MemoryRouter><AdminUsersPage /></MemoryRouter>);
 
     fireEvent.click(screen.getByRole("button", { name: "Delete user" }));
 
@@ -98,7 +106,7 @@ describe("AdminUsersPage", () => {
   it("deletes the selected user only after confirmation", async () => {
     useIsMobileMock.mockReturnValue(true);
 
-    render(<AdminUsersPage />);
+    render(<MemoryRouter><AdminUsersPage /></MemoryRouter>);
 
     expect(screen.getByText("Workspace: Acme HQ +1 more")).toBeInTheDocument();
 

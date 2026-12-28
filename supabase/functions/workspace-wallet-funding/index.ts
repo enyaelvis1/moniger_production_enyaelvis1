@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { getAppBaseUrl } from "../_shared/paystack-subscriptions.ts";
 import { verifyPaystackTransaction } from "../_shared/paystack.ts";
 
@@ -351,7 +351,7 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
-  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request });
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -398,7 +398,9 @@ Deno.serve(async (request) => {
 
   let payload: FundingRequest;
   try {
-    payload = (await request.json()) as FundingRequest;
+    const parsedPayload = await request.json();
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The wallet funding request body is invalid." }, 400);
+    payload = parsedPayload as unknown as FundingRequest;
   } catch {
     return json({ error: "The wallet funding request body is invalid." }, 400);
   }
@@ -698,17 +700,7 @@ Deno.serve(async (request) => {
     });
   } catch (error) {
     const details = getFundingErrorDetails(error);
-    const safeMessage = [paystackSecretKey, supabaseServiceRoleKey]
-      .filter(Boolean)
-      .reduce((message, secret) => message.replaceAll(secret, "[redacted]"), details.message);
-    console.error("workspace-wallet-funding processing failed", {
-      action: payload.action,
-      errorCode: details.code,
-      errorMessage: safeMessage,
-      errorName: details.name,
-      processingStage,
-      reference: diagnosticReference || null,
-    });
+    logSafeEdgeError("workspace-wallet-funding processing failed", error);
     return json(
       {
         error: "The wallet funding handler failed.",

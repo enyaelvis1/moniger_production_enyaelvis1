@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import {
   formatTemplateCurrency,
   formatTemplateDate,
@@ -618,7 +618,7 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
-  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 64 * 1024, request });
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 64 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -661,12 +661,17 @@ Deno.serve(async (request) => {
 
   let payload: DeliveryRequest;
   try {
-    payload = (await request.json()) as DeliveryRequest;
+    const parsedPayload = await request.json();
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The email delivery request body is invalid." }, 400);
+    payload = parsedPayload as unknown as DeliveryRequest;
   } catch {
     return json({ error: "The email delivery request body is invalid." }, 400);
   }
 
-  if (!payload.businessId || !payload.action) {
+  if (
+    typeof payload.businessId !== "string" || !payload.businessId.trim() || payload.businessId.length > 64 ||
+    (payload.action !== "digest-preview" && payload.action !== "invoice-delivery" && payload.action !== "bill-delivery" && payload.action !== "team-invite")
+  ) {
     return json({ error: "Missing delivery context." }, 400);
   }
 
@@ -752,7 +757,7 @@ Deno.serve(async (request) => {
     try {
       return await recordDelivery(input);
     } catch (recordError) {
-      console.error("Unable to record email delivery", recordError);
+      logSafeEdgeError("Unable to record email delivery", recordError);
       return null;
     }
   };
@@ -774,7 +779,7 @@ Deno.serve(async (request) => {
         summary: values.summary,
       });
     } catch (auditError) {
-      console.error("Unable to record email delivery audit log", auditError);
+      logSafeEdgeError("Unable to record email delivery audit log", auditError);
     }
   };
 
@@ -823,6 +828,14 @@ Deno.serve(async (request) => {
 
   try {
     if (payload.action === "team-invite") {
+      if (
+        typeof payload.inviteeEmail !== "string" || payload.inviteeEmail.length > 254 ||
+        !isValidEmailAddress(payload.inviteeEmail.trim()) ||
+        !["admin", "accountant", "viewer"].includes(payload.role) ||
+        (payload.invitationToken != null && (typeof payload.invitationToken !== "string" || payload.invitationToken.length > 2048))
+      ) {
+        return json({ error: "Enter a valid invite email, role, and invitation token." }, 400);
+      }
       if (!["owner", "admin"].includes(membership.role)) {
         return json({ error: "Only owners and admins can send team invite emails." }, 403);
       }
@@ -885,6 +898,14 @@ Deno.serve(async (request) => {
     }
 
     if (payload.action === "invoice-delivery") {
+      if (
+        typeof payload.email !== "string" || payload.email.length > 254 ||
+        typeof payload.subject !== "string" || payload.subject.length > 180 ||
+        (payload.message != null && (typeof payload.message !== "string" || payload.message.length > 5000)) ||
+        typeof payload.invoiceId !== "string" || payload.invoiceId.length > 64
+      ) {
+        return json({ error: "Invoice email fields are invalid or too long." }, 400);
+      }
       const recipientEmail = payload.email.trim().toLowerCase();
       const subject = payload.subject.replace(/\s+/g, " ").trim();
       const message = payload.message?.replace(/\r\n/g, "\n").trim() ?? "";
@@ -916,7 +937,7 @@ Deno.serve(async (request) => {
         p_amount: Number(invoiceRecord.total_amount),
       });
       if (routingReadiness.error) {
-        console.error("Unable to verify invoice payment routing before email delivery", routingReadiness.error);
+        logSafeEdgeError("Unable to verify invoice payment routing before email delivery", routingReadiness.error);
         return json({ error: "Invoice payment routing could not be verified. Try again after checking the workspace routing settings." }, 503);
       }
       if (routingReadiness.data !== true) {
@@ -1119,6 +1140,9 @@ Deno.serve(async (request) => {
     }
 
     if (payload.action === "bill-delivery") {
+      if (typeof payload.email !== "string" || payload.email.length > 254 || typeof payload.billId !== "string" || payload.billId.length > 64) {
+        return json({ error: "Bill email fields are invalid or too long." }, 400);
+      }
       const recipientEmail = payload.email.trim().toLowerCase();
       if (!payload.billId || !isValidEmailAddress(recipientEmail)) {
         return json({ error: "Bill email requires a valid vendor email and bill." }, 400);

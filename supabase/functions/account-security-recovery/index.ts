@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 
 type RecoveryAction = "consume-code" | "generate-codes";
 
@@ -102,7 +102,7 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
-  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request });
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -143,13 +143,15 @@ Deno.serve(async (request) => {
 
   let payload: RecoveryRequest;
   try {
-    payload = (await request.json()) as RecoveryRequest;
+    const parsedPayload = await request.json();
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The account recovery request body is invalid." }, 400);
+    payload = parsedPayload as unknown as RecoveryRequest;
   } catch {
     return json({ error: "The account recovery request body is invalid." }, 400);
   }
 
-  if (!payload.action) {
-    return json({ error: "Missing recovery action." }, 400);
+  if (payload.action !== "generate-codes" && payload.action !== "consume-code") {
+    return json({ error: "Unsupported recovery action." }, 400);
   }
 
   const rateLimitResponse = await enforceEdgeRateLimit({
@@ -164,6 +166,9 @@ Deno.serve(async (request) => {
   if (rateLimitResponse) return rateLimitResponse;
 
   if (payload.action === "generate-codes") {
+    if (payload.businessId != null && (typeof payload.businessId !== "string" || payload.businessId.length > 64)) {
+      return json({ error: "The recovery workspace identifier is invalid." }, 400);
+    }
     const factorsResponse = await requestClient.auth.mfa.listFactors();
 
     if (factorsResponse.error) {
@@ -214,6 +219,10 @@ Deno.serve(async (request) => {
       generatedAt,
       remainingCodes: recoveryCodeCount,
     });
+  }
+
+  if (typeof payload.code !== "string" || payload.code.length > 128) {
+    return json({ error: "Enter a valid MFA recovery code." }, 400);
   }
 
   const normalizedCode = normalizeRecoveryCode(payload.code);

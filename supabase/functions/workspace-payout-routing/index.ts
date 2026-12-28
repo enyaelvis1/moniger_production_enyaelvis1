@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
-import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
+import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import {
   addOrUpdatePaystackSplitSubaccount,
   createPaystackSplit,
@@ -398,7 +398,7 @@ const safeInsertAuditLog = async ({
       summary,
     });
   } catch (error) {
-    console.error("Unable to record payout routing audit log", error);
+    logSafeEdgeError("Unable to record payout routing audit log", error);
   }
 };
 
@@ -430,7 +430,7 @@ const safeInsertSplitAuditLog = async ({
       summary,
     });
   } catch (error) {
-    console.error("Unable to record payout split audit log", error);
+    logSafeEdgeError("Unable to record payout split audit log", error);
   }
 };
 
@@ -578,7 +578,7 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
-  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request });
+  const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -620,7 +620,9 @@ Deno.serve(async (request) => {
 
   let payload: PayoutRoutingRequest;
   try {
-    payload = (await request.json()) as PayoutRoutingRequest;
+    const parsedPayload = await request.json();
+    if (!isJsonRecord(parsedPayload)) return json({ error: "The payout routing request body is invalid." }, 400);
+    payload = parsedPayload as unknown as PayoutRoutingRequest;
   } catch {
     return json({ error: "The payout routing request body is invalid." }, 400);
   }
@@ -1451,7 +1453,7 @@ Deno.serve(async (request) => {
       });
     }
   } catch (error) {
-    console.error("workspace-payout-routing failed", error);
+    logSafeEdgeError("workspace-payout-routing failed", error);
     return json(
       {
         error: error instanceof Error ? error.message : "The workspace payout routing request failed.",
