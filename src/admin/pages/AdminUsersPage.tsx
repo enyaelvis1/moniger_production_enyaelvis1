@@ -42,6 +42,7 @@ import { useAdminAccess } from "@/admin/components/AdminRoute";
 import { createExportFileName, downloadCsvFile } from "@/lib/export";
 import {
   invokeAdminConsole,
+  startWorkspaceSupportHandoff,
   useAdminConsoleQuery,
   type AdminUsersResponse,
   type AdminSettingsResponse,
@@ -194,17 +195,17 @@ const AdminUsersPage = () => {
 
     setIsStartingSupportSession(true);
     try {
-      const result = await invokeAdminConsole<{ sessionId: string }>("support.workspace.start", {
+      await startWorkspaceSupportHandoff({
         businessId: supportBusinessId,
         reason: supportReason.trim(),
         targetUserId: supportTargetUser.userId,
       });
       setSupportTargetUser(null);
-      navigate(`/admin/workspace-verification/${encodeURIComponent(result.sessionId)}`);
+      toast({ title: "Workspace opened", description: "The user workspace is open in a separate read-only support tab." });
     } catch (error) {
       toast({
         title: "Unable to open workspace",
-        description: error instanceof Error ? error.message : "The read-only verification session could not be started.",
+        description: error instanceof Error ? error.message : "The read-only workspace support session could not be started.",
         variant: "destructive",
       });
     } finally {
@@ -262,7 +263,7 @@ const AdminUsersPage = () => {
     }
   };
 
-  const openWorkspaceVerification = (row: AdminUserRow) => {
+  const openWorkspaceAsUser = (row: AdminUserRow) => {
     const workspace = getUserWorkspaceOptions(row)[0];
     if (!workspace) return;
     setSupportTargetUser(row);
@@ -280,15 +281,15 @@ const AdminUsersPage = () => {
       <AdminGhostButton
         disabled={!isAvailable}
         title={isAvailable
-          ? "Open an audited, read-only workspace verification."
+          ? "Open this user's workspace in a separate audited, read-only tab."
           : hasWorkspaceMetadata
             ? "This user has no active workspace access to verify."
             : "Deploy the updated admin-console function to this environment, then refresh."}
-        aria-label={`Verify workspace for ${row.fullName ?? row.email}`}
-        onClick={() => openWorkspaceVerification(row)}
+        aria-label={`Open workspace as ${row.fullName ?? row.email}`}
+        onClick={() => openWorkspaceAsUser(row)}
       >
         <Eye size={14} aria-hidden="true" />
-        Verify workspace
+        Open as user
       </AdminGhostButton>
     );
   };
@@ -616,9 +617,9 @@ const AdminUsersPage = () => {
       <Dialog open={Boolean(supportTargetUser)} onOpenChange={(open) => !open && !isStartingSupportSession && setSupportTargetUser(null)}>
         <DialogContent className="border-white/10 bg-[#161E2E] text-[#F1F5F9]">
           <DialogHeader>
-            <DialogTitle>Open a read-only workspace verification</DialogTitle>
+            <DialogTitle>Open workspace as this user</DialogTitle>
             <DialogDescription className="text-white/50">
-              Your admin account stays signed in. You can inspect workspace records for up to 20 minutes; edits, payments, and payouts are unavailable. This access is audited.
+              A separate tab will open this user&apos;s workspace for up to 20 minutes. Your admin tab stays signed in. Workspace changes, payments, and payouts are blocked, and the session is audited.
             </DialogDescription>
           </DialogHeader>
 
@@ -664,7 +665,7 @@ const AdminUsersPage = () => {
               disabled={!supportBusinessId || supportReason.trim().length < 12 || isStartingSupportSession}
               className="bg-[#3B82F6] text-white hover:bg-[#2563EB]"
             >
-              {isStartingSupportSession ? "Opening..." : "Start verification"}
+              {isStartingSupportSession ? "Opening workspace..." : "Open workspace as user"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { readAdminWorkspaceSupportContext } from "@/lib/admin-workspace-support";
 
 const WORKSPACE_SELECTION_KEY_PREFIX = "moniger-selected-workspace:";
 
@@ -21,7 +22,7 @@ export const resolveSelectedWorkspaceId = (workspaceIds: string[], requestedWork
   requestedWorkspaceId && workspaceIds.includes(requestedWorkspaceId) ? requestedWorkspaceId : workspaceIds[0] ?? null;
 
 export const WorkspaceSelectionProvider = ({ children }: { children: ReactNode }) => {
-  const { user, loading } = useAuth();
+  const { isAdminWorkspaceSupport, user, loading } = useAuth();
   const [selectedBusinessId, setSelectedBusinessIdState] = useState<string | null>(null);
   const [selectionReady, setSelectionReady] = useState(false);
 
@@ -37,12 +38,18 @@ export const WorkspaceSelectionProvider = ({ children }: { children: ReactNode }
       return;
     }
 
+    if (isAdminWorkspaceSupport) {
+      setSelectedBusinessIdState(readAdminWorkspaceSupportContext()?.businessId ?? null);
+      setSelectionReady(true);
+      return;
+    }
+
     setSelectedBusinessIdState(window.localStorage.getItem(getWorkspaceSelectionStorageKey(user.id)));
     setSelectionReady(true);
-  }, [loading, user]);
+  }, [isAdminWorkspaceSupport, loading, user]);
 
   const setSelectedBusinessId = (businessId: string) => {
-    if (!user || !businessId) {
+    if (!user || !businessId || isAdminWorkspaceSupport) {
       return;
     }
 
@@ -50,8 +57,12 @@ export const WorkspaceSelectionProvider = ({ children }: { children: ReactNode }
     setSelectedBusinessIdState(businessId);
   };
 
+  const resolvedSelectedBusinessId = isAdminWorkspaceSupport
+    ? readAdminWorkspaceSupportContext()?.businessId ?? null
+    : selectedBusinessId;
+
   return (
-    <WorkspaceSelectionContext.Provider value={{ selectionReady, selectedBusinessId, setSelectedBusinessId }}>
+    <WorkspaceSelectionContext.Provider value={{ selectionReady, selectedBusinessId: resolvedSelectedBusinessId, setSelectedBusinessId }}>
       {children}
     </WorkspaceSelectionContext.Provider>
   );

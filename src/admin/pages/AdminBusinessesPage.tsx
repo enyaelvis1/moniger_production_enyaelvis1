@@ -70,6 +70,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   invokeAdminConsole,
+  startWorkspaceSupportHandoff,
   useAdminConsoleQuery,
   type AdminBusinessDetail,
   type AdminBusinessesResponse,
@@ -253,12 +254,12 @@ const AdminBusinessesPage = () => {
   const handleBusinessAction = async (businessId: string, type: string, message?: string, payload?: Record<string, unknown>) => {
     try {
       if (type === "support_view") {
-        const result = await invokeAdminConsole<{ sessionId: string }>("support.workspace.start", {
+        await startWorkspaceSupportHandoff({
           businessId,
           reason: supportReason.trim(),
         });
         setPendingAction(null);
-        navigate(`/admin/workspace-verification/${encodeURIComponent(result.sessionId)}`);
+        toast({ title: "Workspace opened", description: "The owner workspace is open in a separate read-only support tab." });
         return;
       }
 
@@ -628,7 +629,7 @@ const AdminBusinessesPage = () => {
                         <Eye size={14} aria-hidden="true" />
                       </IconButton>
                       {role === "super_admin" ? (
-                        <IconButton label={`Open read-only verification for ${business.businessName}`} onClick={() => {
+                        <IconButton label={`Open ${business.businessName} as the workspace owner`} onClick={() => {
                           setSupportReason("");
                           setPendingAction({ businessId: business.businessId, businessName: business.businessName, type: "support_view" });
                         }}>
@@ -1162,11 +1163,11 @@ const AdminBusinessesPage = () => {
         <DialogContent className="border-white/10 bg-[#161E2E] text-[#F1F5F9]">
           <DialogHeader>
             <DialogTitle>
-              {pendingAction?.type === "support_view" ? "Open read-only workspace verification?" : "Delete business account?"}
+              {pendingAction?.type === "support_view" ? "Open workspace as owner?" : "Delete business account?"}
             </DialogTitle>
             <DialogDescription className="text-white/45">
               {pendingAction?.type === "support_view"
-                ? `Your admin account stays signed in. You can inspect ${pendingAction.businessName} for up to 20 minutes; changes and money movement are blocked. The session is audited.`
+                ? `A separate tab will open ${pendingAction.businessName} as its owner for up to 20 minutes. Your admin tab stays signed in. Workspace changes and money movement are blocked, and the session is audited.`
                 : `This will permanently delete ${pendingAction?.businessName}. This action is destructive and should only be used for confirmed removals.`}
             </DialogDescription>
           </DialogHeader>
@@ -1193,7 +1194,7 @@ const AdminBusinessesPage = () => {
                 disabled={pendingAction.type === "support_view" && supportReason.trim().length < 12}
                 className={pendingAction.type === "delete" ? "bg-[#EF4444] hover:bg-[#DC2626]" : "bg-[#3B82F6] hover:bg-[#2563EB]"}
               >
-                {pendingAction.type === "support_view" ? "Start verification" : "Delete account"}
+                {pendingAction.type === "support_view" ? "Open workspace as owner" : "Delete account"}
               </Button>
             ) : null}
           </DialogFooter>

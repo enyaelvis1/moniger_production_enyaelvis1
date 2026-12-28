@@ -49,6 +49,18 @@ Current implementation branch: `develop`
   - Confirm you cannot navigate back to protected routes without signing in again.
   - (If warning modal added) wait to warning time, click “Stay signed in”, confirm session remains active.
 
+## 2.1) Subscription price and workspace access support
+
+- [x] Add a Super Admin action in `Admin -> Subscriptions` to apply the current Growth/Business catalog price to a Paystack plan and all local subscriptions linked to that plan.
+- [x] Show the recorded amount beside the catalog amount when they differ, require typed confirmation, and explain that the new amount takes effect at renewal with no immediate charge.
+- [x] Add a separate-tab, 20-minute, read-only support session so an admin can inspect the real workspace UI as its owner or active member while keeping the admin tab signed in.
+- [x] Restrict support reads to the selected workspace, block database and service-role mutations, block private Storage access, and audit start/end/failure.
+- [ ] Apply the support-session migration and deploy functions, then complete runtime/UAT checks for the workspace UI and a Paystack test plan.
+- **Test**
+  - As Super Admin, open a workspace from Users, confirm the actual Dashboard appears in a separate tab with the support banner, and navigate key pages.
+  - End the session, reload, and confirm the support tab cannot read workspace records. Verify an expired session is also denied.
+  - As Super Admin in Paystack test mode, apply the current catalog amount to a linked plan and confirm all attached records show the new amount, with no immediate charge.
+
 ### Subscription renewal visibility
 
 - [x] Show the selected workspace's current plan and subscription status beside the user's profile in the workspace sidebar.

@@ -101,10 +101,12 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
 - [x] Enforce the admin MFA assurance level on the server for support-session requests when a verified factor is enrolled; preserve the existing active recovery-session exception.
 - [x] Require a 12–500 character reason, bind the session to the initiating admin, one target user, and one workspace, and expire it after 20 minutes.
 - [x] Keep session records unavailable to `anon` and `authenticated` database clients; only the service-role admin function can access them.
-- [x] Return a fixed allowlist of workspace fields and omit vendor bank account numbers, credentials, and provider secrets.
-- [x] Keep workspace mutations and provider/financial actions outside the support view; the admin's own identity and role remain unchanged.
+- [x] Keep the existing admin snapshot on a fixed field allowlist that omits vendor bank account numbers, credentials, and provider secrets.
+- [x] Open the actual workspace UI only in a separate tab using a same-origin, nonce-checked `postMessage` handoff. The access token is not placed in the URL, the admin tab remains signed in as the admin, and the support tab displays its audited read-only state.
+- [x] Enforce the selected workspace boundary through restrictive RLS policies, including parent-scoped invoice items and the workspace row itself. Read-only global bank and bill-category reference data remains available; writes and Storage access are denied.
+- [x] Reject the support token in service-role functions that can change account security, email, payments, routing, subscriptions, funding, or payouts. The support-session endpoint verifies the JWT with Supabase Auth and checks session state on a short interval.
 - [x] Record session start and end with actor, target, workspace, reason, and session ID in the workspace audit log.
-- [ ] Apply the migration and deploy the function, then verify with a super admin and a non-super-admin in a non-production or approved test environment.
+- [ ] Apply migration `20261228150000_enforce_expiring_admin_workspace_support.sql` and deploy the updated functions, then complete runtime verification with a super admin and non-super-admin in an approved test environment.
 - **Risk**
   - An unscoped or write-capable support session could expose customer information or move money under a user's identity.
 - **Test**
@@ -112,7 +114,7 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
   - Confirm the session expires after 20 minutes and another admin cannot reuse its URL.
   - Confirm direct browser access to the session table is denied and support APIs reject non-super-admins.
   - Confirm admins with an enrolled authenticator must satisfy MFA server-side, while the active recovery-session path remains available.
-  - Confirm the view exposes no bank account numbers and no edit, payment, or payout action.
+  - Confirm the actual support tab exposes no edit, payment, payout, email, or private-file actions, and direct database writes fail.
   - Confirm start and end records contain the admin, target user, business, reason, and session ID.
 
 ### 7) Keep and verify current positive controls

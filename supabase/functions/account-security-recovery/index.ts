@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 
 type RecoveryAction = "consume-code" | "generate-codes";
@@ -140,6 +141,8 @@ Deno.serve(async (request) => {
   if (userError || !user) {
     return json({ error: "You need an active session before using account recovery." }, 401);
   }
+  const supportDenied = rejectAdminWorkspaceSupportRequest(request, corsHeaders);
+  if (supportDenied) return supportDenied;
 
   let payload: RecoveryRequest;
   try {

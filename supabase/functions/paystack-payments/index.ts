@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { getConfiguredAppBaseUrl } from "../_shared/app-base-url.ts";
 import { deliverPaymentReceipt } from "../_shared/payment-receipts.ts";
@@ -274,6 +275,8 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
+  const supportDenied = rejectAdminWorkspaceSupportRequest(request, corsHeaders);
+  if (supportDenied) return supportDenied;
   const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 32 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 

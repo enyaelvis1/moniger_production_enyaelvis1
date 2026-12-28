@@ -24,6 +24,7 @@ const contracts: EndpointContract[] = [
   { name: "workspace-payout-execution", accessGuard: /auth\.getUser\(\)|providedSecret !== cronSecret/, rateGuard: /enforceEdgeRateLimit\(/ },
   { name: "workspace-payout-routing", accessGuard: /auth\.getUser\(\)/, rateGuard: /enforceEdgeRateLimit\(/ },
   { name: "workspace-subscriptions", accessGuard: /auth\.getUser\(\)/, rateGuard: /enforceEdgeRateLimit\(/ },
+  { name: "workspace-support-session", accessGuard: /auth\.getUser\(\)/, rateGuard: /enforceEdgeRateLimit\(/ },
   { name: "workspace-wallet-funding", accessGuard: /auth\.getUser\(\)/, rateGuard: /enforceEdgeRateLimit\(/ },
 ];
 
@@ -72,6 +73,50 @@ describe("Supabase Edge Function security contracts", () => {
     const source = getFunctionSource("admin-console");
     expect(source).toContain("isHighImpactAdminAction(requestBody.action)");
     expect(source).toContain("maxRequests: highImpactAction ? 12 : 90");
+  });
+
+  it("blocks service-role workspace mutations from admin support sessions", () => {
+    for (const name of [
+      "account-security-recovery",
+      "auth-email",
+      "paystack-payments",
+      "workspace-email-delivery",
+      "workspace-payout-execution",
+      "workspace-payout-routing",
+      "workspace-subscriptions",
+      "workspace-wallet-funding",
+    ]) {
+      expect(getFunctionSource(name)).toContain("rejectAdminWorkspaceSupportRequest");
+    }
+  });
+
+  it("requires explicit price confirmation and verifies Paystack before changing linked plans", () => {
+    const source = getFunctionSource("admin-console");
+    expect(source).toContain('case "subscriptions.apply_catalog_price"');
+    expect(source).toContain('confirmation !== "APPLY CURRENT PRICE"');
+    expect(source).toContain('https://api.paystack.co/plan/${encodeURIComponent(providerPlanCode)}');
+    expect(source).toContain("update_existing_subscriptions: true");
+    expect(source).toContain("providerAlreadyAtCatalogPrice");
+    expect(source).toContain("Paystack accepted the update request, but its new plan price could not be confirmed.");
+    expect(source).toContain("Paystack’s plan amount or interval does not match");
+  });
+
+  it("makes workspace support access read-only, workspace scoped, and expiring", () => {
+    const migration = readFileSync(resolve(process.cwd(), "supabase/migrations/20261228150000_enforce_expiring_admin_workspace_support.sql"), "utf8");
+    expect(migration).toContain("session.expires_at > statement_timestamp()");
+    expect(migration).toContain("session.ended_at is null");
+    expect(migration).toContain("create policy admin_workspace_support_block_insert");
+    expect(migration).toContain("create policy admin_workspace_support_block_update");
+    expect(migration).toContain("create policy admin_workspace_support_block_delete");
+    expect(migration).toContain("admin_workspace_support_session_access(business_id, null)");
+    expect(migration).toContain("admin_workspace_support_session_access(id, null)");
+    expect(migration).toContain("admin_workspace_support_invoice_access(invoice_id)");
+    expect(migration).toContain("target_table.table_name in ('banks', 'bill_categories')");
+    expect(migration).toContain("target_table.table_name in ('account_session_inventory', 'mfa_recovery_codes', 'mfa_recovery_sessions', 'user_admin_overrides')");
+    expect(migration).toContain("create trigger admin_workspace_support_readonly before insert or update or delete");
+    expect(migration).toContain("relation.relkind in ('r', 'p')");
+    expect(migration).toContain("public.admin_workspace_support_session_access(target_business_id, null)");
+    expect(migration).toContain("public.admin_workspace_support_session_access(p_business_id, null)");
   });
 
   it("keeps the rate-limit database state private and its RPC atomic", () => {
