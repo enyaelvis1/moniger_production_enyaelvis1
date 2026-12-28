@@ -106,7 +106,7 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
 - [x] Enforce the selected workspace boundary through restrictive RLS policies, including parent-scoped invoice items and the workspace row itself. Read-only global bank and bill-category reference data remains available; writes and Storage access are denied.
 - [x] Reject the support token in service-role functions that can change account security, email, payments, routing, subscriptions, funding, or payouts. The support-session endpoint verifies the JWT with Supabase Auth and checks session state on a short interval.
 - [x] Record session start and end with actor, target, workspace, reason, and session ID in the workspace audit log.
-- [ ] Apply migration `20261228150000_enforce_expiring_admin_workspace_support.sql` and deploy the updated functions, then complete runtime verification with a super admin and non-super-admin in an approved test environment.
+- [x] Applied migration `20261228150000_enforce_expiring_admin_workspace_support.sql` and deployed `admin-console`, `workspace-support-session`, plus the eight affected service-role functions. All 17 configured functions are active. Production frontend rollout and authenticated staging UAT remain pending.
 - **Risk**
   - An unscoped or write-capable support session could expose customer information or move money under a user's identity.
 - **Test**
@@ -125,7 +125,7 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
 - [x] Unknown-email handling on password reset is neutralized.
 - [x] Add a shared atomic Edge Function rate-limit RPC and enforce action/user/IP limits on public read, payment, email, admin, subscription, wallet, routing, and cron handlers.
 - [x] Bound declared request body size on sensitive JSON handlers and restrict public site config to POST/OPTIONS.
-- [ ] Apply the rate-limit migration and run per-function negative, abuse, and concurrency tests against disposable/staging fixtures.
+- [x] Applied the rate-limit migration and deployed the affected functions. [ ] Run per-function negative, abuse, and concurrency tests against disposable/staging fixtures.
 - [x] Add regression coverage for session-storage auth persistence.
 - [x] Add regression coverage for reset-token URL scrubbing.
 - [x] Add regression coverage for the signed-out public subscription confirmation path.
