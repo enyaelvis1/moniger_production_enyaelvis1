@@ -404,7 +404,7 @@ Test steps:
 
 1. Sign in as a Super Admin with MFA completed when enrolled, then open `Admin -> Users` or `Admin -> Businesses`.
 2. Choose an owner or active workspace member, select the workspace, enter a support reason of at least 12 characters, and choose `Open as user`.
-3. Confirm a separate tab opens in the Moniger workspace, the admin tab remains signed in, and a clear read-only support banner identifies the admin, user, workspace, reason, and expiry.
+3. Confirm the separate tab accepts the support session and reaches the user's dashboard without asking for the user's password. The admin tab must remain signed in, and the read-only support banner must identify the admin, user, workspace, reason, and expiry.
 4. Navigate the user's dashboard and read-only workspace pages, including invoices, bills, vendors, and reports.
 5. Attempt a harmless database write through a normal workspace action and confirm the UI blocks it or the server returns a permission error. Do not submit a payment, payout, email, or other live financial action.
 6. End the support session and confirm the support tab signs out. Confirm a reload or further query cannot read workspace data after ending the session.
@@ -414,7 +414,7 @@ Expected result:
 
 - The support session opens the real workspace UI as the selected owner/member without changing the admin tab's authentication.
 - Reads are limited to the selected workspace and session. Writes, payouts, payments, email actions, and private Storage objects remain unavailable.
-- The session ends immediately from the admin action and expires automatically after 20 minutes.
+- The session ends immediately from the admin action and expires automatically after 20 minutes. The support tab clears its session when it detects either condition, and database access is denied after ending or expiry.
 - Start, end, and failed-start events are audit logged with the admin, target, workspace, reason, and support session ID.
 
 ## 5. Workspace Subscription And Payment Confirmation Flows
