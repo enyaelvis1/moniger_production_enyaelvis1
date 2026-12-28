@@ -11,7 +11,7 @@ Use this inventory to review every Supabase Edge Function and its public HTTP su
 - `src/lib/edge-rate-limit.test.ts` exercises atomic limiter allow, deny, retry headers, fail-closed behavior, privacy hashing, streamed-body limits, JSON content types, JSON-record validation, and safe error logging. `src/lib/admin-action-risk.test.ts` covers every current admin action plus the unknown-action default.
 - The focused security suite currently passes 84 tests, including one route-contract case for each of the 16 configured Edge Functions.
 - Runtime negative, concurrency, provider-retry, cross-user, and cross-workspace scenarios still require a local or disposable staging Supabase environment. No production abuse tests are permitted. These scenarios remain unchecked below until executed.
-- Migrations are applied to the linked Supabase database. Updated Edge Functions have not been deployed because the Supabase CLI access token was rejected. Source-level results do not establish live endpoint behavior.
+- Migrations are applied to the linked Supabase database. All 16 Edge Functions changed in this release were deployed on 2026-12-28 and confirmed `ACTIVE`. A safe unauthenticated `GET` probe returned `405` for each route with no `5xx` responses. This does not close authenticated, cross-workspace, concurrency, or provider-retry runtime checks.
 
 ## Current function inventory
 
@@ -83,7 +83,7 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 
 - Source-level unit and contract coverage exists for all 16 function directories. The contract tests verify the expected control is wired into each route. They do not replace exercising the live request handler.
 - Runtime staging verification is outstanding, including concurrent over-limit requests, two-user isolation, two-workspace isolation, rejected requests causing no mutation, and provider/webhook retry recovery.
-- The three current source fixes, including the streamed-body bound, JSON media-type guard, payout atomic limiter, and conservative admin action classification, have not yet been deployed to Supabase Edge Functions. Deployment is blocked by an invalid CLI access token.
+- The streamed-body bounds, JSON media-type guard, payout atomic limiter, safe error logging, and conservative admin action classification are deployed to Supabase Edge Functions. Authenticated, cross-workspace, concurrency, and provider-retry runtime checks remain open.
 - `auth-email`, `signup-alert`, and `workspace-payout-execution` retain their existing purpose-built controls. Paystack webhook retries remain governed by signature validation and event idempotency so legitimate provider bursts are not dropped by a generic limit.
 - Supabase gateway JWT configuration is disabled for many functions in `supabase/config.toml`. Functions that require user authentication must continue to verify the user in their own handler. A disabled gateway check by itself does not mean the route is unprotected.
 - Production verification is separate from this checklist and must not generate test payments, emails, payouts, or destructive records.
@@ -93,4 +93,4 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 - [x] Added one unit-level security contract case for each of the 16 configured Edge Functions.
 - [x] Added shared helper tests for atomic limiter allow/deny, unavailable or invalid limiter decisions, hashed subjects, trusted-IP handling, JSON content types, body byte limits, JSON object validation, and safe error logging.
 - [x] Added tests for every current `admin-console` read-only action classification and the fail-safe unknown-action default.
-- [x] Verified the linked rate-limit migration is applied. The Edge Functions are not deployed yet, so the staging and live checklist items above remain unchecked.
+- [x] Verified the linked rate-limit migration is applied and deployed all 16 changed Edge Functions on 2026-12-28. Confirmed all 16 are `ACTIVE` and safe unauthenticated `GET` probes returned `405` with no server errors. Staging authorization, cross-workspace, concurrency, and provider-retry checks remain open.
