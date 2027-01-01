@@ -177,7 +177,7 @@ const MarketplaceRoutingPage = () => {
       syncProvider,
     });
 
-    if (!validation.ok) {
+    if (validation.ok === false) {
       toast({
         title: validation.error.title,
         description: validation.error.description,

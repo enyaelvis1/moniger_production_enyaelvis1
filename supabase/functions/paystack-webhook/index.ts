@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
+import { toJson } from "../_shared/json.ts";
 import { enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { recordFinanceAuditLog } from "../_shared/finance-audit.ts";
 import { notifyFinanceUsers } from "../_shared/finance-notifications.ts";
@@ -16,6 +18,7 @@ import {
   buildSubscriptionPaymentFailureNotification,
   getCanonicalSummaryFromPaystackSubscription,
   getSubscriptionCodeFromWebhookPayload,
+  normalizePaystackProviderMode,
   normalizePlan,
   resolveCanonicalPaystackSubscription,
   syncBusinessSubscriptionFromPaystack,
@@ -90,7 +93,7 @@ const asNullableString = (value: unknown) => {
   return normalizedValue || null;
 };
 
-const recordPayoutAuditLog = async ({
+const recordPayoutAuditLog = ({
   action,
   adminClient,
   businessId,
@@ -99,7 +102,7 @@ const recordPayoutAuditLog = async ({
   summary,
 }: {
   action: string;
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   detail?: Record<string, unknown>;
   entityId: string;
@@ -130,6 +133,7 @@ type ExistingSubscriptionRow = {
   plan: string | null;
   provider_customer_id: string | null;
   provider_email_token: string | null;
+  provider_mode: string | null;
   provider_plan_code: string | null;
   provider_subscription_id: string | null;
   started_at: string | null;
@@ -182,13 +186,13 @@ const loadExistingSubscription = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
 }) => {
   const response = await adminClient
     .from("business_subscriptions")
     .select(
-      "amount, billing_cycle, business_id, cancel_at_period_end, cancelled_at, currency, plan, provider_customer_id, provider_email_token, provider_plan_code, provider_subscription_id, started_at, status",
+      "amount, billing_cycle, business_id, cancel_at_period_end, cancelled_at, currency, plan, provider_customer_id, provider_email_token, provider_mode, provider_plan_code, provider_subscription_id, started_at, status",
     )
     .eq("business_id", businessId)
     .maybeSingle<ExistingSubscriptionRow>();
@@ -204,7 +208,7 @@ const loadCheckoutSessionByReference = async ({
   adminClient,
   reference,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   reference: string;
 }) => {
   const response = await adminClient
@@ -226,7 +230,7 @@ const loadWalletFundingSessionByReference = async ({
   adminClient,
   reference,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   reference: string;
 }) => {
   const response = await adminClient
@@ -247,7 +251,7 @@ const loadCheckoutSessionBySubscriptionMatch = async ({
   payerEmail,
   planCode,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   payerEmail: string | null;
   planCode: string | null;
 }) => {
@@ -278,13 +282,13 @@ const loadSubscriptionByProviderCode = async ({
   adminClient,
   subscriptionCode,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   subscriptionCode: string;
 }) => {
   const response = await adminClient
     .from("business_subscriptions")
     .select(
-      "amount, billing_cycle, business_id, cancel_at_period_end, cancelled_at, currency, plan, provider_customer_id, provider_email_token, provider_plan_code, provider_subscription_id, started_at, status",
+      "amount, billing_cycle, business_id, cancel_at_period_end, cancelled_at, currency, plan, provider_customer_id, provider_email_token, provider_mode, provider_plan_code, provider_subscription_id, started_at, status",
     )
     .eq("provider_subscription_id", subscriptionCode)
     .maybeSingle<ExistingSubscriptionRow>();
@@ -305,7 +309,7 @@ const markCheckoutSession = async ({
   verificationError,
   verifiedAt,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   providerCustomerId?: string | null;
   providerSubscriptionId?: string | null;
   reference: string;
@@ -371,7 +375,7 @@ const updateSubscriptionFromEventOverride = async ({
   eventType,
   plan,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   canonicalSummary: ReturnType<typeof getCanonicalSummaryFromPaystackSubscription>;
   eventType: string;
@@ -416,7 +420,7 @@ const loadWorkspacePayoutByReference = async ({
   reference,
   transferCode,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string | null;
   reference: string | null;
   transferCode: string | null;
@@ -467,7 +471,7 @@ const notifyPayoutStatus = async ({
   payout,
   title,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   body: string;
   payout: WorkspacePayoutRow;
   title: string;
@@ -493,7 +497,7 @@ const settleWorkspacePayout = async ({
   payout,
   transferVerification,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   eventData: Record<string, unknown>;
   eventType: string;
   payout: WorkspacePayoutRow;
@@ -542,13 +546,12 @@ const settleWorkspacePayout = async ({
       p_business_id: payout.business_id,
       p_paid_at: now,
       p_payout_id: payout.id,
-      p_provider_metadata: {
+      p_provider_metadata: toJson({
         paystack_transfer: eventData,
         paystack_webhook: providerMetadata,
-      },
+      }),
       p_reference: reference || payout.provider_reference || "",
       p_transfer_code: transferCode || payout.provider_transfer_code || "",
-      p_updated_by: null,
     });
 
     if (completionResponse.error) {
@@ -598,13 +601,12 @@ const settleWorkspacePayout = async ({
       p_failed_at: now,
       p_failure_reason: failureReason,
       p_payout_id: payout.id,
-      p_provider_metadata: {
+      p_provider_metadata: toJson({
         paystack_transfer: eventData,
         paystack_webhook: providerMetadata,
-      },
+      }),
       p_reference: reference || payout.provider_reference || "",
       p_transfer_code: transferCode || payout.provider_transfer_code || "",
-      p_updated_by: null,
     });
 
     if (failureResponse.error) {
@@ -653,15 +655,14 @@ const settleWorkspacePayout = async ({
     const reversalResponse = await adminClient.rpc("apply_workspace_payout_reversal", {
       p_business_id: payout.business_id,
       p_payout_id: payout.id,
-      p_provider_metadata: {
+      p_provider_metadata: toJson({
         paystack_transfer: eventData,
         paystack_webhook: providerMetadata,
-      },
+      }),
       p_reason: reversalReason,
       p_reference: reference || payout.provider_reference || "",
       p_reversed_at: now,
       p_transfer_code: transferCode || payout.provider_transfer_code || "",
-      p_updated_by: null,
     });
 
     if (reversalResponse.error) {
@@ -718,7 +719,7 @@ const settleWorkspaceBillFromPayout = async ({
   payout,
   transferVerification,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   eventType: string;
   payout: WorkspacePayoutRow;
   transferVerification: Record<string, unknown>;
@@ -738,7 +739,7 @@ const settleWorkspaceBillFromPayout = async ({
   const settlementResponse = await adminClient.rpc("apply_workspace_bill_payout_settlement", {
     p_bill_id: payout.bill_id,
     p_business_id: payout.business_id,
-    p_failure_reason: settledReason,
+    p_failure_reason: settledReason ?? undefined,
     p_gateway_response:
       eventType === "transfer.success"
         ? "Bill paid through Paystack transfer settlement."
@@ -746,15 +747,14 @@ const settleWorkspaceBillFromPayout = async ({
     p_paid_at: new Date().toISOString(),
     p_payment_reference: payoutReference,
     p_payout_id: payout.id,
-    p_provider_metadata: {
+    p_provider_metadata: toJson({
       paystack_transfer: transferVerification,
       payout_id: payout.id,
       payout_reference: payoutReference,
       payout_status: payout.status,
       source_event: eventType,
-    },
+    }),
     p_status: settledStatus,
-    p_updated_by: null,
   });
 
   if (settlementResponse.error) {
@@ -808,7 +808,7 @@ Deno.serve(async (request) => {
       : {};
   const metadataSource = asString(metadata.source);
 
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -825,7 +825,7 @@ Deno.serve(async (request) => {
       business_id:
         typeof metadata.business_id === "string" && isValidUuid(metadata.business_id.trim()) ? metadata.business_id.trim() : null,
       event_type: eventType,
-      payload,
+      payload: toJson(payload),
       provider: "paystack",
       status: "received",
     })
@@ -1015,11 +1015,10 @@ Deno.serve(async (request) => {
           typeof paystackVerification.paid_at === "string" && paystackVerification.paid_at.trim()
             ? paystackVerification.paid_at
             : new Date().toISOString(),
-        p_provider_metadata: {
+        p_provider_metadata: toJson({
           paystack_verification: paystackVerification,
-        },
+        }),
         p_reference: reference,
-        p_updated_by: null,
         p_wallet_id: fundingSession.wallet_id,
       });
 
@@ -1235,6 +1234,7 @@ Deno.serve(async (request) => {
         checkoutSession,
         existingSubscription,
         plan: normalizePlan(checkoutSession.plan),
+        providerMode: normalizePaystackProviderMode(paystackVerification.domain),
         reference,
         subscription: canonicalSubscription,
         updatedBy: null,
@@ -1448,6 +1448,7 @@ Deno.serve(async (request) => {
           checkoutSession: matchedCheckoutSession,
           existingSubscription,
           plan,
+          providerMode: normalizePaystackProviderMode(existingSubscription?.provider_mode),
           reference,
           subscription: canonicalSubscription,
           updatedBy: null,

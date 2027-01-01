@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
+import { toJson } from "../_shared/json.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import {
@@ -552,7 +554,7 @@ const syncInvoicePaymentRecord = async ({
   status,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   amount: number;
   businessId: string;
   counterpartyName: string;
@@ -577,18 +579,18 @@ const syncInvoicePaymentRecord = async ({
     counterparty_name: counterpartyName,
     created_by: userId,
     currency,
-    gateway: "manual",
+    gateway: "manual" as const,
     gateway_response: status === "overdue" ? "Customer payment is overdue." : "Awaiting customer payment.",
     invoice_id: invoiceId,
-    metadata: {
+    metadata: toJson({
       document_number: invoiceNumber,
       source: "invoices",
       synced_status: status,
-    },
+    }),
     paid_on: toDateOnly(dueDate, issueDate),
-    payment_reference: existingPayment?.id ? undefined : `PAY-${Date.now()}-${invoiceNumber.replace(/[^A-Z0-9]/gi, "").slice(-6)}`,
-    payment_type: "receivable",
-    status: "pending",
+    payment_reference: `PAY-${Date.now()}-${invoiceNumber.replace(/[^A-Z0-9]/gi, "").slice(-6)}`,
+    payment_type: "receivable" as const,
+    status: "pending" as const,
   };
 
   if (existingPayment?.id) {
@@ -637,14 +639,14 @@ Deno.serve(async (request) => {
     return json({ error: "Missing authorization header." }, 401);
   }
 
-  const requestClient = createClient(supabaseUrl, supabaseAnonKey, {
+  const requestClient = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     global: {
       headers: {
         Authorization: authHeader,
       },
     },
   });
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -742,7 +744,7 @@ Deno.serve(async (request) => {
       .insert({
         business_id: payload.businessId,
         error_message: errorMessage,
-        metadata,
+        metadata: toJson(metadata),
         provider: "resend",
         recipient_email: recipientEmail,
         sent_at: status === "sent" ? new Date().toISOString() : null,
@@ -776,7 +778,7 @@ Deno.serve(async (request) => {
         action: values.action,
         actor_user_id: user.id,
         business_id: payload.businessId,
-        detail: values.detail,
+        detail: toJson(values.detail),
         entity_id: values.entityId,
         entity_type: "email_delivery",
         summary: values.summary,
@@ -1048,7 +1050,7 @@ Deno.serve(async (request) => {
             delivery_status: "sent",
             delivery_subject: subject,
             sent_at: invoiceRecord.sent_at ?? now,
-            status: nextInvoiceStatus,
+            status: nextInvoiceStatus as Database["public"]["Enums"]["invoice_status"],
             updated_by: user.id,
           })
           .eq("id", invoiceRecord.id);

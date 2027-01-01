@@ -31,7 +31,7 @@ const AdminAuditPage = () => {
 
   const auditQuery = useAdminConsoleQuery<AdminAuditResponse>("audit.list", { page, pageSize, q: deferredSearch }, true);
 
-  const rows = auditQuery.data?.rows ?? [];
+  const rows = useMemo(() => auditQuery.data?.rows ?? [], [auditQuery.data?.rows]);
   const total = auditQuery.data?.total;
   const totalPages = total ? Math.max(1, Math.ceil(total / pageSize)) : undefined;
 

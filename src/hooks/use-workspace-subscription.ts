@@ -155,6 +155,7 @@ export const useWorkspaceSubscription = () => {
     staleTime: 30_000,
   });
   const refetchSubscription = query.refetch;
+  const refetchTestPlanAccess = testPlanAccessQuery.refetch;
   const testPlanAccess = testPlanAccessQuery.data ?? null;
 
   useEffect(() => {
@@ -180,13 +181,13 @@ export const useWorkspaceSubscription = () => {
 
     const remainingMs = new Date(testPlanAccess.expiresAt).getTime() - Date.now();
     if (remainingMs <= 0) {
-      void testPlanAccessQuery.refetch();
+      void refetchTestPlanAccess();
       return;
     }
 
-    const timer = window.setTimeout(() => void testPlanAccessQuery.refetch(), remainingMs + 100);
+    const timer = window.setTimeout(() => void refetchTestPlanAccess(), remainingMs + 100);
     return () => window.clearTimeout(timer);
-  }, [testPlanAccess, testPlanAccessQuery.refetch]);
+  }, [refetchTestPlanAccess, testPlanAccess]);
 
   const entitlements = getWorkspaceSubscriptionEntitlements(query.data, now, testPlanAccess);
 

@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { MonigerSupabaseClient } from "./database.types.ts";
 
 type NotificationRow = {
   body: string;
@@ -17,7 +17,7 @@ export const notifyFinanceUsers = async ({
   title,
   type = "payment",
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   body: string;
   businessId: string;
   link?: string | null;

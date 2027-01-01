@@ -25,11 +25,16 @@
     "strict": false,
     "target": "ES2020",
     "types": [
+      "node",
       "vitest/globals"
     ],
     "useDefineForClassFields": true
   },
   "include": [
     "src"
+  ],
+  "exclude": [
+    "src/lib/paystack-subscriptions.test.ts",
+    "src/lib/subscription-notification.test.ts"
   ]
 }

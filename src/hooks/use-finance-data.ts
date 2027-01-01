@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Enums, Tables } from "@/integrations/supabase/types";
+import type { Enums, Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 import { logAuditEventSafe } from "@/lib/audit";
 import { createNotificationSafe } from "@/lib/notifications";
 import { financeQueryOptions, liveFinanceQueryOptions } from "@/lib/query";
@@ -151,7 +151,7 @@ export type PaymentRecord = {
   id: string;
   invoiceId: string | null;
   linkedRef: string;
-  metadata: Tables<"payments">["Row"]["metadata"];
+  metadata: Tables<"payments">["metadata"];
   party: string;
   reference: string;
   status: Enums<"payment_status">;
@@ -369,7 +369,7 @@ const recordInvoiceDeliveryActivity = async ({
   });
 };
 
-const readMetadataString = (metadata: Tables<"payments">["Row"]["metadata"], key: string) => {
+const readMetadataString = (metadata: Tables<"payments">["metadata"], key: string) => {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return "";
   }
@@ -738,7 +738,7 @@ const deletePayment = async (businessId: string, paymentId: string) => {
 
 const upsertLinkedPayment = async (
   existingPayment: ExistingPaymentRow | null,
-  values: Omit<Tables<"payments">["Insert"], "business_id" | "created_by" | "payment_reference"> & { business_id: string; created_by: string },
+  values: Omit<TablesInsert<"payments">, "business_id" | "created_by" | "payment_reference"> & { business_id: string; created_by: string },
 ) => {
   if (existingPayment) {
     const { error } = await supabase
@@ -1228,7 +1228,7 @@ const updateInvoiceStatus = async (businessId: string, invoice: InvoiceRecord, u
   }
 
   const now = new Date().toISOString();
-  const updates: Tables<"invoices">["Update"] = {
+  const updates: TablesUpdate<"invoices"> = {
     status,
     updated_by: userId,
   };
@@ -1615,7 +1615,7 @@ const updateBillStatus = async (businessId: string, bill: BillRecord, userId: st
     throw new Error("Paid bills cannot be moved to another status.");
   }
 
-  const updates: Tables<"bills">["Update"] = {
+  const updates: TablesUpdate<"bills"> = {
     status,
     updated_by: userId,
   };

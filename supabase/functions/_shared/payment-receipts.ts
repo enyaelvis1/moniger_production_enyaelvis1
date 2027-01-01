@@ -1,4 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { MonigerSupabaseClient } from "./database.types.ts";
+import { toJson } from "./json.ts";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import {
   formatTemplateCurrency,
@@ -9,7 +10,7 @@ import {
 } from "./localization.ts";
 import { escapeHtml, renderBrandedEmail } from "./branded-email.ts";
 
-type AdminClient = ReturnType<typeof createClient>;
+type AdminClient = MonigerSupabaseClient;
 
 type ReceiptBusinessRow = {
   default_language: string | null;
@@ -58,8 +59,6 @@ const normalizeFileName = (value: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "") || "receipt";
-
-const toNumber = (value: number | string | null | undefined) => Number(value ?? 0);
 
 const toBase64 = (bytes: Uint8Array) => {
   let binary = "";
@@ -283,7 +282,7 @@ const recordReceiptDelivery = async ({
     .insert({
       business_id: businessId,
       error_message: errorMessage,
-      metadata,
+      metadata: toJson(metadata),
       provider: "resend",
       recipient_email: recipientEmail,
       sent_at: status === "sent" ? new Date().toISOString() : null,

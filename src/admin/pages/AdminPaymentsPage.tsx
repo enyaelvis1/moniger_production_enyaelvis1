@@ -122,7 +122,7 @@ const AdminPaymentsPage = () => {
     setPageSize(configured);
   }, [configByKey]);
 
-  const rows = paymentsQuery.data?.rows ?? [];
+  const rows = useMemo(() => paymentsQuery.data?.rows ?? [], [paymentsQuery.data?.rows]);
   const start = (page - 1) * pageSize;
   const filteredRows = useMemo(
     () => dataMode === "all" ? rows : rows.filter((row) => dataMode === "test" ? row.isTestData : !row.isTestData),

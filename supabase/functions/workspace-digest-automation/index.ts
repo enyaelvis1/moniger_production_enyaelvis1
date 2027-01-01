@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database } from "../_shared/database.types.ts";
+import { toJson } from "../_shared/json.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { getConfiguredAppBaseUrl } from "../_shared/app-base-url.ts";
 import { formatTemplateDate, normalizeTemplateLanguage, normalizeTemplateLocale, translateTemplate } from "../_shared/localization.ts";
@@ -221,7 +223,7 @@ Deno.serve(async (request) => {
     return json({ error: "Unauthorized." }, 401);
   }
 
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -256,7 +258,7 @@ Deno.serve(async (request) => {
         action: values.action,
         actor_user_id: values.actorUserId ?? null,
         business_id: values.businessId,
-        detail: values.detail,
+        detail: toJson(values.detail),
         entity_id: values.entityId,
         entity_type: "scheduled_digest_run",
         summary: values.summary,
@@ -280,7 +282,7 @@ Deno.serve(async (request) => {
         .insert({
           business_id: values.businessId,
           error_message: values.errorMessage ?? null,
-          metadata: values.metadata,
+          metadata: toJson(values.metadata),
           provider: "resend",
           recipient_email: values.recipientEmail,
           sent_at: values.status === "sent" ? new Date().toISOString() : null,

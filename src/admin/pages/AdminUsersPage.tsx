@@ -310,7 +310,7 @@ const AdminUsersPage = () => {
         <DropdownMenuContent align="end" className="w-52">
           {role === "super_admin" && getUserWorkspaceNames(row).length > 0 ? (
             workspaceOptions.length > 0 ? (
-              <DropdownMenuItem onClick={() => openWorkspaceVerification(row)}>
+              <DropdownMenuItem onClick={() => openWorkspaceAsUser(row)}>
                 <Eye size={14} aria-hidden="true" />
                 Verify workspace (read-only)
               </DropdownMenuItem>

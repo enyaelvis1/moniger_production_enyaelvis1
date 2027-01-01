@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
+import { toJson } from "../_shared/json.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import {
@@ -188,8 +190,8 @@ const findManagedBusiness = async ({
   businessId,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
-  businessId: string | null;
+  adminClient: MonigerSupabaseClient;
+  businessId: string;
   userId: string;
 }): Promise<BusinessContext | null> => {
   if (businessId) {
@@ -318,7 +320,7 @@ const loadPayoutAccount = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
 }) => {
   const response = await adminClient
@@ -338,7 +340,7 @@ const loadSplitConfig = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
 }) => {
   const response = await adminClient
@@ -354,9 +356,8 @@ const loadSplitConfig = async ({
   return response.data;
 };
 
-const isRoutingReady = async ({ adminClient, businessId, payoutAccount, splitConfig }: {
-  adminClient: ReturnType<typeof createClient>;
-  businessId: string;
+const isRoutingReady = async ({ adminClient, payoutAccount, splitConfig }: {
+  adminClient: MonigerSupabaseClient;
   payoutAccount: PayoutAccountRow | null;
   splitConfig: SplitConfigRow | null;
 }) => {
@@ -381,8 +382,8 @@ const safeInsertAuditLog = async ({
   userId,
 }: {
   action: string;
-  adminClient: ReturnType<typeof createClient>;
-  businessId: string | null;
+  adminClient: MonigerSupabaseClient;
+  businessId: string;
   detail: Record<string, unknown>;
   entityId: string | null;
   summary: string;
@@ -393,7 +394,7 @@ const safeInsertAuditLog = async ({
       action,
       actor_user_id: userId,
       business_id: businessId,
-      detail,
+      detail: toJson(detail),
       entity_id: entityId,
       entity_type: "payout_account",
       summary,
@@ -413,8 +414,8 @@ const safeInsertSplitAuditLog = async ({
   userId,
 }: {
   action: string;
-  adminClient: ReturnType<typeof createClient>;
-  businessId: string | null;
+  adminClient: MonigerSupabaseClient;
+  businessId: string;
   detail: Record<string, unknown>;
   entityId: string | null;
   summary: string;
@@ -425,7 +426,7 @@ const safeInsertSplitAuditLog = async ({
       action,
       actor_user_id: userId,
       business_id: businessId,
-      detail,
+      detail: toJson(detail),
       entity_id: entityId,
       entity_type: "payment_split_config",
       summary,
@@ -443,7 +444,7 @@ const markSplitConfigPendingResync = async ({
   reason,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   nextPayoutAccountId: string | null;
   nextProviderSubaccountCode: string | null;
@@ -497,7 +498,7 @@ const loadBankById = async ({
   adminClient,
   bankId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   bankId: string | null;
 }) => {
   if (!bankId) {
@@ -521,8 +522,8 @@ const loadBusinessById = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
-  businessId: string | null;
+  adminClient: MonigerSupabaseClient;
+  businessId: string;
 }): Promise<BusinessContext | null> => {
   if (!businessId) {
     return null;
@@ -555,7 +556,7 @@ const loadAdminAccess = async ({
   adminClient,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   userId: string;
 }) => {
   const response = await adminClient
@@ -596,14 +597,14 @@ Deno.serve(async (request) => {
     return json({ error: "Missing authorization header." }, 401);
   }
 
-  const requestClient = createClient(supabaseUrl, supabaseAnonKey, {
+  const requestClient = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     global: {
       headers: {
         Authorization: authHeader,
       },
     },
   });
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -703,6 +704,10 @@ Deno.serve(async (request) => {
       return json({ ok: true, globalFee: response.data });
     }
 
+    if (!requestedBusinessId) {
+      return json({ error: "A business workspace id is required before this routing action can continue." }, 400);
+    }
+
     const business = isAdminRoutingAction(payload.action)
       ? await loadBusinessById({
         adminClient,
@@ -753,7 +758,7 @@ Deno.serve(async (request) => {
         ok: true,
         payoutAccount: mapPayoutAccount(payoutAccount),
         splitConfig: mapSplitConfig(splitConfig),
-        routingReady: await isRoutingReady({ adminClient, businessId: business.id, payoutAccount, splitConfig }),
+        routingReady: await isRoutingReady({ adminClient, payoutAccount, splitConfig }),
       });
     }
 
@@ -787,7 +792,7 @@ Deno.serve(async (request) => {
         summary: "Paystack payout subaccount verification status refreshed",
         userId: user.id,
       });
-      return json({ ok: true, payoutAccount: mapPayoutAccount(saved.data), splitConfig: mapSplitConfig(splitConfig), routingReady: await isRoutingReady({ adminClient, businessId: business.id, payoutAccount: saved.data, splitConfig }) });
+      return json({ ok: true, payoutAccount: mapPayoutAccount(saved.data), splitConfig: mapSplitConfig(splitConfig), routingReady: await isRoutingReady({ adminClient, payoutAccount: saved.data, splitConfig }) });
     }
 
     if (payload.action === "self.upsert-split-config") {
@@ -1001,7 +1006,7 @@ Deno.serve(async (request) => {
               ...baseSplitPayload,
               last_sync_error: null,
               last_verified_at: new Date().toISOString(),
-              provider_metadata: providerMetadata,
+              provider_metadata: toJson(providerMetadata),
               provider_split_code: providerSplitCode,
               provider_split_id: providerSplitId,
               provider_subaccount_code: existingPayoutAccount.provider_subaccount_code,
@@ -1181,9 +1186,9 @@ Deno.serve(async (request) => {
         .upsert(
           {
             ...basePayload,
-            account_name: accountNameInput,
+            account_name: accountNameInput ?? existingPayoutAccount?.account_name ?? business.name,
             last_sync_error: null,
-            provider_metadata: existingPayoutAccount?.provider_metadata ?? {},
+            provider_metadata: toJson(existingPayoutAccount?.provider_metadata ?? {}),
             provider_settlement_bank_code: requestedBankCode ?? existingPayoutAccount?.provider_settlement_bank_code ?? null,
             provider_subaccount_code: existingPayoutAccount?.provider_subaccount_code ?? null,
             provider_subaccount_id: existingPayoutAccount?.provider_subaccount_id ?? null,
@@ -1404,7 +1409,7 @@ Deno.serve(async (request) => {
             ...basePayload,
             account_name: accountNameInput ?? existingPayoutAccount?.account_name ?? business.name,
             last_sync_error: message,
-            provider_metadata: existingPayoutAccount?.provider_metadata ?? {},
+            provider_metadata: toJson(existingPayoutAccount?.provider_metadata ?? {}),
             provider_settlement_bank_code: resolvedBankCode,
             provider_subaccount_code: existingPayoutAccount?.provider_subaccount_code ?? null,
             provider_subaccount_id: existingPayoutAccount?.provider_subaccount_id ?? null,

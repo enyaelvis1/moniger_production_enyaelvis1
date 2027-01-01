@@ -55,6 +55,37 @@ describe("Supabase Edge Function security contracts", () => {
     expect(getFunctionSource("auth-email")).toMatch(/email\.length > 254/);
   });
 
+  it("rate-limits registration email availability and keeps the auth-user lookup server-side", () => {
+    const endpoint = getFunctionSource("auth-email");
+    const registrationPage = readFileSync(resolve(process.cwd(), "src/pages/Register.tsx"), "utf8");
+
+    expect(endpoint).toContain('action === "email_availability"');
+    expect(endpoint).toContain("EMAIL_AVAILABILITY_MAX_ATTEMPTS");
+    expect(endpoint).toContain("EMAIL_AVAILABILITY_IP_MAX_ATTEMPTS");
+    expect(endpoint).toContain('adminClient.rpc("is_email_registered"');
+    expect(registrationPage).toContain('supabase.functions.invoke("auth-email"');
+    expect(registrationPage).not.toContain('supabase.rpc("is_email_registered"');
+  });
+
+  it("restricts SECURITY DEFINER grants and prevents admin-ID enumeration", () => {
+    const migration = readFileSync(
+      resolve(process.cwd(), "supabase/migrations/20270101141849_restrict_security_definer_function_execution.sql"),
+      "utf8",
+    );
+
+    expect(migration).toMatch(/revoke execute on function %s from public, anon, authenticated/i);
+    expect(migration).toMatch(/grant execute on function %s to service_role/i);
+    expect(migration).toMatch(/grant execute on function public\.get_workspace_invitation\(text\) to anon/i);
+    expect(migration).toMatch(/revoke execute on function public\.is_email_registered\(text\) from public, anon, authenticated/i);
+    expect(migration).toContain("p_user_id is null or p_user_id = auth.uid()");
+    expect(migration).toContain("select public.is_business_member(p_business_id)");
+    expect(migration).not.toContain("grant execute on function public.has_workspace_operational_access(uuid) to authenticated");
+    expect(migration).toContain("alter function public.set_updated_at() set search_path = pg_catalog, public");
+    expect(migration).toContain("alter function public.touch_workspace_invitation_updated_at() set search_path = pg_catalog, public");
+    expect(migration).toMatch(/alter default privileges for role postgres\s+revoke execute on functions from public/i);
+    expect(migration).toMatch(/alter default privileges for role postgres in schema public\s+revoke execute on functions from anon, authenticated/i);
+  });
+
   it("bounds signed signup-alert nonce and signature fields", () => {
     const source = getFunctionSource("signup-alert");
     expect(source).toMatch(/nonce\.length > 128/);
@@ -67,6 +98,13 @@ describe("Supabase Edge Function security contracts", () => {
     expect(source).toContain("maxRequests: isPayoutInitiation ? MAX_PAYOUT_REQUESTS_PER_MINUTE : 20");
     expect(source).toContain('scope: "workspace-payout-execution:cron"');
     expect(source).toContain("maxRequests: 2");
+  });
+
+  it("gives Paystack transaction verification and subscription provider calls narrower limits than reads", () => {
+    expect(getFunctionSource("paystack-payments")).toMatch(/payload\.action === "verify-payment"[\s\S]{0,80}\? 10/);
+    expect(getFunctionSource("workspace-subscriptions")).toMatch(/payload\.action === "self\.verify-checkout"[\s\S]{0,80}\? 8/);
+    expect(getFunctionSource("workspace-wallet-funding")).toContain('maxRequests: payload.action === "self.initialize-topup" ? 5 : 8');
+    expect(getFunctionSource("workspace-payout-routing")).toContain("maxRequests: invokesProvider ? 10 : 60");
   });
 
   it("classifies admin actions through the tested read-only allowlist", () => {
@@ -94,11 +132,28 @@ describe("Supabase Edge Function security contracts", () => {
     const source = getFunctionSource("admin-console");
     expect(source).toContain('case "subscriptions.apply_catalog_price"');
     expect(source).toContain('confirmation !== "APPLY CURRENT PRICE"');
+    expect(source).toContain("isEligiblePaystackSubscriptionForBilling");
+    expect(source).toContain("areActivePaystackPlanSubscriptionsConsistent");
+    expect(source).toContain("provider_mode");
+    expect(source).toContain('providerMode: asNullableString(current.provider_mode)');
+    expect(source).toContain("provider_subscription_id, next_renewal_at");
     expect(source).toContain('https://api.paystack.co/plan/${encodeURIComponent(providerPlanCode)}');
     expect(source).toContain("update_existing_subscriptions: true");
     expect(source).toContain("providerAlreadyAtCatalogPrice");
     expect(source).toContain("Paystack accepted the update request, but its new plan price could not be confirmed.");
     expect(source).toContain("Paystack’s plan amount or interval does not match");
+  });
+
+  it("captures Paystack live/test mode from verified transactions and excludes unverified rows from live billing", () => {
+    const subscriptionSource = getFunctionSource("workspace-subscriptions");
+    const webhookSource = getFunctionSource("paystack-webhook");
+    const billingHelper = readFileSync(resolve(process.cwd(), "supabase/functions/_shared/admin-subscription-billing.ts"), "utf8");
+    const migration = readFileSync(resolve(process.cwd(), "supabase/migrations/20270101112059_add_subscription_provider_mode.sql"), "utf8");
+
+    expect(subscriptionSource).toContain("normalizePaystackProviderMode(transaction.domain)");
+    expect(webhookSource).toContain("normalizePaystackProviderMode(paystackVerification.domain)");
+    expect(billingHelper).toContain('row.providerMode?.toLowerCase() === "live"');
+    expect(migration).toContain("check (provider_mode in ('live', 'test'))");
   });
 
   it("makes workspace support access read-only, workspace scoped, and expiring", () => {
@@ -157,6 +212,12 @@ describe("Supabase Edge Function security contracts", () => {
     expect(migration).toMatch(/on conflict \(scope, subject_hash\) do update/i);
     expect(migration).toMatch(/grant execute on function[\s\S]*?to service_role/i);
     expect(migration).not.toMatch(/grant execute on function[\s\S]*?to anon|grant execute on function[\s\S]*?to authenticated/i);
+  });
+
+  it("binds local Vite servers to localhost unless a developer explicitly opts into another host", () => {
+    const viteConfig = readFileSync(resolve(process.cwd(), "vite.config.ts"), "utf8");
+    expect(viteConfig).toContain('host: process.env.VITE_DEV_HOST || "127.0.0.1"');
+    expect(viteConfig).toContain('host: process.env.VITE_PREVIEW_HOST || "127.0.0.1"');
   });
 
   it("covers every deployed function directory except shared modules", () => {

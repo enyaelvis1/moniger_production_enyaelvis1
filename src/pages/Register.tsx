@@ -29,6 +29,7 @@ import {
   type SubscriptionPlan,
 } from "@/lib/subscriptions";
 import { getRegistrationDestination } from "@/lib/subscription-registration";
+import { getPaystackCheckoutUrl } from "@/lib/paystack-checkout-url";
 import { privacyDocument, termsDocument } from "@/lib/legal-documents";
 import {
   initializeSignupSubscriptionCheckout,
@@ -75,13 +76,17 @@ const normalizeWhitespace = (value: string) => value.replace(/\s+/g, " ").trim()
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
 const isValidEmailAddress = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const checkEmailRegistration = async (candidateEmail: string) => {
-  const { data, error } = await supabase.rpc("is_email_registered", {
-    p_email: candidateEmail,
+  const { data, error } = await supabase.functions.invoke("auth-email", {
+    body: {
+      action: "email_availability",
+      email: candidateEmail,
+    },
   });
+  const payload = data && typeof data === "object" ? data as { taken?: unknown } : null;
 
   return {
-    taken: Boolean(data),
-    error: error?.message ?? null,
+    taken: typeof payload?.taken === "boolean" ? payload.taken : false,
+    error: error?.message ?? (typeof payload?.taken === "boolean" ? null : "Email availability could not be checked."),
   };
 };
 
@@ -671,7 +676,7 @@ const RegisterPage = () => {
               });
 
             if (checkoutResult.kind === "checkout") {
-              window.location.assign(checkoutResult.authorizationUrl);
+              window.location.assign(getPaystackCheckoutUrl(checkoutResult.authorizationUrl));
               return;
             }
 
@@ -1310,7 +1315,9 @@ const RegisterPage = () => {
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm leading-6 text-[#4A5675]">
-            {"introduction" in activeLegalDocument ? <p>{activeLegalDocument.introduction}</p> : null}
+            {"introduction" in activeLegalDocument && typeof activeLegalDocument.introduction === "string" ? (
+              <p>{activeLegalDocument.introduction}</p>
+            ) : null}
             {activeLegalDocument.sections.map((section) => (
               <section key={section.title}>
                 <h3 className="font-semibold text-[#15203B]">{section.title}</h3>

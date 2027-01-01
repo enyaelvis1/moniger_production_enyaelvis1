@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database } from "../_shared/database.types.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 
 const corsHeaders = { "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Origin": "*" };
@@ -21,7 +22,7 @@ Deno.serve(async (request) => {
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim() ?? "";
     if (!supabaseUrl || !serviceRoleKey) return json({ error: "Public content is not configured." }, 500);
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
+    const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
     const rateLimitResponse = await enforceEdgeRateLimit({
       adminClient,
       corsHeaders,

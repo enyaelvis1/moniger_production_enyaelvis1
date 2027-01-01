@@ -61,6 +61,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { getPaystackCheckoutUrl } from "@/lib/paystack-checkout-url";
 import { useTheme } from "@/hooks/use-theme";
 import { useSessionTimeout } from "@/contexts/SessionTimeoutContext";
 import { supportedLanguages, supportedLocales, useLocalization } from "@/hooks/use-localization";
@@ -77,6 +78,10 @@ import {
   formatDateOnlyValue,
   formatDateTimeValue,
   formatNumberValue,
+  normalizeLanguagePreference,
+  normalizeLocalePreference,
+  type SupportedLanguage,
+  type SupportedLocale,
 } from "@/lib/localization";
 import { defaultNotificationPreferences } from "@/lib/notifications";
 import { limitPhoneInput, normalizePhoneNumber, phonePlaceholder } from "@/lib/phone";
@@ -143,6 +148,25 @@ const currencyOptions = [
   { label: "British Pound (GBP)", value: "GBP" },
 ] as const;
 const workspaceDefaultPreferenceValue = "workspace-default";
+type WorkspacePreferenceValue = typeof workspaceDefaultPreferenceValue;
+type ProfileFormState = {
+  email: string;
+  fullName: string;
+  language: SupportedLanguage | WorkspacePreferenceValue;
+  locale: SupportedLocale | WorkspacePreferenceValue;
+  phone: string;
+};
+type BusinessFormState = {
+  address: string;
+  currency: string;
+  fiscalYear: string;
+  language: SupportedLanguage;
+  locale: SupportedLocale;
+  name: string;
+  phone: string;
+  rcNumber: string;
+  taxId: string;
+};
 const notificationOptions: Array<{
   description: string;
   key: keyof NotificationPreferenceState;
@@ -631,7 +655,7 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
   const generateMfaRecoveryCodesMutation = useGenerateMfaRecoveryCodes(user?.id);
   const markAccountSessionsSignedOutMutation = useMarkAccountSessionsSignedOut(user?.id);
 
-  const [profile, setProfile] = useState({
+  const [profile, setProfile] = useState<ProfileFormState>({
     email: "",
     fullName: "",
     language: workspaceDefaultPreferenceValue,
@@ -639,7 +663,7 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
     phone: "",
   });
   const profileImageInputRef = useRef<HTMLInputElement | null>(null);
-  const [business, setBusiness] = useState({
+  const [business, setBusiness] = useState<BusinessFormState>({
     address: "",
     currency: "NGN",
     rcNumber: "",
@@ -710,15 +734,19 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
   const activeTabParam = searchParams.get("tab");
   const activeTab: SettingsPageSection =
     standaloneTab ?? (activeTabParam === "team" ? "team" : isSettingsTab(activeTabParam) ? activeTabParam : "profile");
-  const profileSnapshot = useMemo(
+  const profileSnapshot = useMemo<ProfileFormState & { avatarUrl: string | null }>(
     () => ({
       avatarUrl: settings?.profile?.avatar_url ?? null,
       fullName:
         settings?.profile?.full_name ??
         (typeof user?.user_metadata?.name === "string" ? user.user_metadata.name : ""),
       email: user?.email ?? "",
-      language: settings?.profile?.language ?? workspaceDefaultPreferenceValue,
-      locale: settings?.profile?.locale ?? workspaceDefaultPreferenceValue,
+      language: settings?.profile?.language
+        ? normalizeLanguagePreference(settings.profile.language)
+        : workspaceDefaultPreferenceValue,
+      locale: settings?.profile?.locale
+        ? normalizeLocalePreference(settings.profile.locale)
+        : workspaceDefaultPreferenceValue,
       phone: settings?.profile?.phone ?? "",
     }),
     [
@@ -736,8 +764,8 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
       address: settings?.business?.address ?? "",
       currency: settings?.business?.default_currency ?? settings?.profile?.default_currency ?? "NGN",
       fiscalYear: monthNumberToName(settings?.business?.fiscal_year_start_month),
-      language: settings?.business?.default_language ?? defaultBusinessLanguage,
-      locale: settings?.business?.default_locale ?? defaultBusinessLocale,
+      language: normalizeLanguagePreference(settings?.business?.default_language),
+      locale: normalizeLocalePreference(settings?.business?.default_locale),
       name: settings?.business?.name ?? "",
       phone: settings?.business?.phone ?? "",
       rcNumber: settings?.business?.rc_number ?? "",
@@ -2016,7 +2044,9 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
       ? user.app_metadata.provider
       : user?.identities?.[0]?.provider,
   );
-  const sessionStartedLabel = formatDateTime(currentInventorySession?.createdAt ?? session?.created_at ?? user?.last_sign_in_at);
+  const sessionStartedLabel = currentInventorySession?.createdAt
+    ? formatDateTime(currentInventorySession.createdAt)
+    : "Unavailable";
   const lastSignInLabel = formatDateTime(user?.last_sign_in_at);
   const sessionExpiresLabel = currentInventorySession?.expiresAt
     ? formatDateTime(currentInventorySession.expiresAt)
@@ -2089,7 +2119,7 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
       });
 
       if (result.kind === "checkout") {
-        window.location.assign(result.authorizationUrl);
+        window.location.assign(getPaystackCheckoutUrl(result.authorizationUrl));
         return;
       }
 
@@ -2819,7 +2849,12 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
                     <Label>{t("locale.labels.language")}</Label>
                     <Select
                       value={profile.language}
-                      onValueChange={(value) => setProfile((current) => ({ ...current, language: value }))}
+                      onValueChange={(value) => setProfile((current) => ({
+                        ...current,
+                        language: value === workspaceDefaultPreferenceValue
+                          ? workspaceDefaultPreferenceValue
+                          : normalizeLanguagePreference(value),
+                      }))}
                       disabled={isInitialLoading || updateProfileMutation.isPending || isProfileImageUploading}
                     >
                       <SelectTrigger>
@@ -2839,7 +2874,12 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
                     <Label>{t("locale.labels.locale")}</Label>
                     <Select
                       value={profile.locale}
-                      onValueChange={(value) => setProfile((current) => ({ ...current, locale: value }))}
+                      onValueChange={(value) => setProfile((current) => ({
+                        ...current,
+                        locale: value === workspaceDefaultPreferenceValue
+                          ? workspaceDefaultPreferenceValue
+                          : normalizeLocalePreference(value),
+                      }))}
                       disabled={isInitialLoading || updateProfileMutation.isPending || isProfileImageUploading}
                     >
                       <SelectTrigger>
@@ -3838,7 +3878,6 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
                     {...getFormFieldAriaProps({
                       error: businessErrors.phone,
                       id: "settings-business-phone",
-                      type: "tel",
                     })}
                     inputMode="tel"
                     pattern="[+0-9 ()\\-]+"
@@ -3899,7 +3938,7 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
                   <Label>{t("locale.labels.businessDefaultLanguage")}</Label>
                   <Select
                     value={business.language}
-                    onValueChange={(value) => setBusiness((current) => ({ ...current, language: value }))}
+                    onValueChange={(value) => setBusiness((current) => ({ ...current, language: normalizeLanguagePreference(value) }))}
                     disabled={isInitialLoading || updateBusinessMutation.isPending || !settings?.business}
                   >
                     <SelectTrigger>
@@ -3918,7 +3957,7 @@ const SettingsPage = ({ standaloneTab }: SettingsPageProps = {}) => {
                   <Label>{t("locale.labels.businessDefaultLocale")}</Label>
                   <Select
                     value={business.locale}
-                    onValueChange={(value) => setBusiness((current) => ({ ...current, locale: value }))}
+                    onValueChange={(value) => setBusiness((current) => ({ ...current, locale: normalizeLocalePreference(value) }))}
                     disabled={isInitialLoading || updateBusinessMutation.isPending || !settings?.business}
                   >
                     <SelectTrigger>

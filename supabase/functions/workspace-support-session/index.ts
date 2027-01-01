@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database } from "../_shared/database.types.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 import { readAdminWorkspaceSupportClaims } from "../_shared/admin-workspace-support.ts";
 
@@ -29,11 +30,11 @@ Deno.serve(async (request) => {
   if (!supabaseUrl || !anonKey || !serviceRoleKey) return json({ error: "Support session service is not configured." }, 503);
   if (!claims?.sessionId || !claims.adminUserId || !claims.targetUserId) return json({ error: "A valid admin workspace support session is required." }, 403);
 
-  const userClient = createClient(supabaseUrl, anonKey, {
+  const userClient = createClient<Database>(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authorization ?? "" } },
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const { data: { user }, error: userError } = await userClient.auth.getUser();

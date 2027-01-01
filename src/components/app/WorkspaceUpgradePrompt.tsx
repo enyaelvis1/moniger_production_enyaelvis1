@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useSubscriptionManagement } from "@/hooks/use-subscription-management";
 import { usePublicPricingCatalog } from "@/hooks/use-public-pricing-catalog";
 import { useToast } from "@/hooks/use-toast";
+import { getPaystackCheckoutUrl } from "@/lib/paystack-checkout-url";
 import {
   getDefaultSubscriptionBillingCycle,
   subscriptionCatalog,
@@ -105,7 +106,7 @@ const WorkspaceUpgradePrompt = ({
       });
 
       if (result.kind === "checkout") {
-        window.location.assign(result.authorizationUrl);
+        window.location.assign(getPaystackCheckoutUrl(result.authorizationUrl));
         return;
       }
 

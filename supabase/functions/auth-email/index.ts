@@ -1,9 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
 import { buildPasswordResetEmail } from "../_shared/auth-reset-email.ts";
 import { enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 
-type AuthEmailAction = "password_reset";
+type AuthEmailAction = "email_availability" | "password_reset";
 
 type AuthEmailRequestPayload = {
   action: AuthEmailAction;
@@ -19,6 +20,8 @@ const corsHeaders = {
 const PASSWORD_RESET_WINDOW_MS = 15 * 60 * 1000;
 const PASSWORD_RESET_EMAIL_MAX_ATTEMPTS = 3;
 const PASSWORD_RESET_IP_MAX_ATTEMPTS = 10;
+const EMAIL_AVAILABILITY_MAX_ATTEMPTS = 8;
+const EMAIL_AVAILABILITY_IP_MAX_ATTEMPTS = 60;
 
 const json = (body: Record<string, unknown>, status = 200, extraHeaders: HeadersInit = {}) =>
   new Response(JSON.stringify(body), {
@@ -131,7 +134,7 @@ const bumpRateLimitWindow = async ({
   scope,
   windowStartedAt,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   action: string;
   keyHash: string;
   scope: "email" | "ip";
@@ -148,7 +151,7 @@ const bumpRateLimitWindow = async ({
     throw response.error;
   }
 
-  return typeof response.data === "number" ? response.data : Number(response.data ?? 0);
+  return Number(response.data ?? 0);
 };
 
 const resolveRecipientName = async ({
@@ -156,7 +159,7 @@ const resolveRecipientName = async ({
   email,
   generatedLinkData,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   email: string;
   generatedLinkData: unknown;
 }) => {
@@ -210,7 +213,7 @@ Deno.serve(async (request) => {
   try {
     const { action, email } = await parsePayload(request);
 
-    if (action !== "password_reset") {
+    if (action !== "password_reset" && action !== "email_availability") {
       return json({ error: "Unknown auth email action." }, 400);
     }
 
@@ -225,17 +228,7 @@ Deno.serve(async (request) => {
       return json({ error: "Supabase auth email delivery is not configured." }, 500);
     }
 
-    const resendApiKey = Deno.env.get("RESEND_API_KEY")?.trim() ?? "";
-    const fromAddress = Deno.env.get("EMAIL_FROM_ADDRESS")?.trim() ?? "";
-
-    if (!resendApiKey || !fromAddress) {
-      return json({ error: "Missing RESEND_API_KEY or EMAIL_FROM_ADDRESS environment configuration." }, 500);
-    }
-
-    const appBaseUrl = getAppBaseUrl(request);
-    const redirectTo = `${appBaseUrl}/reset-password`;
-
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false },
     });
 
@@ -243,6 +236,9 @@ Deno.serve(async (request) => {
     const windowStartedAt = getRateLimitWindowStart(now);
     const retryAfterSeconds = getRetryAfterSeconds(now);
     const emailHash = await hashValue(email);
+    const isAvailabilityCheck = action === "email_availability";
+    const emailLimit = isAvailabilityCheck ? EMAIL_AVAILABILITY_MAX_ATTEMPTS : PASSWORD_RESET_EMAIL_MAX_ATTEMPTS;
+    const ipLimit = isAvailabilityCheck ? EMAIL_AVAILABILITY_IP_MAX_ATTEMPTS : PASSWORD_RESET_IP_MAX_ATTEMPTS;
     const emailAttemptCount = await bumpRateLimitWindow({
       adminClient,
       action,
@@ -251,9 +247,13 @@ Deno.serve(async (request) => {
       windowStartedAt,
     });
 
-    if (emailAttemptCount > PASSWORD_RESET_EMAIL_MAX_ATTEMPTS) {
+    if (emailAttemptCount > emailLimit) {
       return json(
-        { error: "Too many password reset requests for this email. Please wait a few minutes and try again." },
+        {
+          error: isAvailabilityCheck
+            ? "Too many signup email checks. Please wait a few minutes and try again."
+            : "Too many password reset requests for this email. Please wait a few minutes and try again.",
+        },
         429,
         { "Retry-After": String(retryAfterSeconds) },
       );
@@ -270,14 +270,34 @@ Deno.serve(async (request) => {
         windowStartedAt,
       });
 
-      if (ipAttemptCount > PASSWORD_RESET_IP_MAX_ATTEMPTS) {
+      if (ipAttemptCount > ipLimit) {
         return json(
-          { error: "Too many password reset attempts from this connection. Please wait a few minutes and try again." },
+          {
+            error: isAvailabilityCheck
+              ? "Too many signup email checks from this connection. Please wait a few minutes and try again."
+              : "Too many password reset attempts from this connection. Please wait a few minutes and try again.",
+          },
           429,
           { "Retry-After": String(retryAfterSeconds) },
         );
       }
     }
+
+    if (isAvailabilityCheck) {
+      const registrationResponse = await adminClient.rpc("is_email_registered", { p_email: email });
+      if (registrationResponse.error) throw registrationResponse.error;
+      return json({ taken: Boolean(registrationResponse.data) });
+    }
+
+    const resendApiKey = Deno.env.get("RESEND_API_KEY")?.trim() ?? "";
+    const fromAddress = Deno.env.get("EMAIL_FROM_ADDRESS")?.trim() ?? "";
+
+    if (!resendApiKey || !fromAddress) {
+      return json({ error: "Missing RESEND_API_KEY or EMAIL_FROM_ADDRESS environment configuration." }, 500);
+    }
+
+    const appBaseUrl = getAppBaseUrl(request);
+    const redirectTo = `${appBaseUrl}/reset-password`;
 
     const linkResponse = await adminClient.auth.admin.generateLink({
       email,

@@ -206,7 +206,7 @@ export const getFormFieldAriaProps = ({
   error,
   hint,
   required,
-}: AccessibleFormFieldProps) => {
+}: Omit<AccessibleFormFieldProps, "label"> & { label?: string }) => {
   const describedBy = [error && `${id}-error`, hint && `${id}-hint`]
     .filter(Boolean)
     .join(" ");

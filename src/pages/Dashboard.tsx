@@ -27,6 +27,7 @@ import { useLocalization } from "@/hooks/use-localization";
 import { useOperationsData, type ActivityModule } from "@/hooks/use-operations-data";
 import { useSettingsData, useWorkspaceWalletData } from "@/hooks/use-settings-data";
 import { getFriendlyErrorMessage } from "@/lib/error-handling";
+import { getPaystackCheckoutUrl } from "@/lib/paystack-checkout-url";
 import { getDefaultSubscriptionBillingCycle, isSubscriptionPlan, type SubscriptionPlan } from "@/lib/subscriptions";
 import { initializeWorkspaceSubscriptionCheckout } from "@/lib/workspace-subscriptions";
 import { useWorkspaceSubscription } from "@/hooks/use-workspace-subscription";
@@ -151,7 +152,7 @@ const Dashboard = () => {
       });
 
       if (checkoutResult.kind === "checkout") {
-        window.location.assign(checkoutResult.authorizationUrl);
+        window.location.assign(getPaystackCheckoutUrl(checkoutResult.authorizationUrl));
         return;
       }
 

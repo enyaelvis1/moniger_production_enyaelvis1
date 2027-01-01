@@ -30,33 +30,33 @@ See [docs/BRANCHING_STRATEGY.md](./docs/BRANCHING_STRATEGY.md) for the full proc
 
 ### Prerequisites
 
-- Node.js 18+ recommended
-- npm
+- Node.js 22.12+ required for the Vite 8 and Vitest 4 toolchain
+- pnpm 10.33.2 (the pinned package manager)
 - Supabase project access and environment variables
 
 ### Install and run
 
 ```bash
-npm install
-npm run dev
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
 ```
 
 ### Quality checks
 
 ```bash
-npm run lint
-npm run test
-npm run build
+corepack pnpm lint
+corepack pnpm test
+corepack pnpm build
 ```
 
 ### Optional workflows
 
 ```bash
-npm run test:e2e
-npm run perf:bundles
-npm run perf:lighthouse
-npm run create:test-user
-npm run create:admin-test-users
+corepack pnpm test:e2e
+corepack pnpm perf:bundles
+corepack pnpm perf:lighthouse
+corepack pnpm create:test-user
+corepack pnpm create:admin-test-users
 ```
 
 ## Environment Variables
@@ -102,7 +102,7 @@ For isolated local development and payment callbacks, follow [docs/LOCAL_ENVIRON
 - `SIGNUP_ALERT_RECIPIENTS` — comma-separated signup-alert recipients; defaults to `foxyrule@gmail.com,admin@moniger.net`.
 - `APP_ENVIRONMENT` — environment label included in signup alerts, for example `production`, `staging`, or `qa`.
 - `SIGNUP_ALERT_INTERNAL_SECRET` — server-only random secret required by the internal signup-alert worker. Never expose it to the browser or frontend `.env` files.
-- QA accounts created with `ALLOW_TEST_DATA=true APP_ENVIRONMENT=qa npm run create:test-user` or `ALLOW_TEST_DATA=true APP_ENVIRONMENT=qa npm run create:admin-test-users` receive explicit test metadata and appear under the Admin Users test-user filter. These scripts refuse to run without both an explicit opt-in and a non-production environment label.
+- QA accounts created with `ALLOW_TEST_DATA=true APP_ENVIRONMENT=qa corepack pnpm create:test-user` or `ALLOW_TEST_DATA=true APP_ENVIRONMENT=qa corepack pnpm create:admin-test-users` receive explicit test metadata and appear under the Admin Users test-user filter. These scripts refuse to run without both an explicit opt-in and a non-production environment label.
 
 These are Supabase Edge Function secrets, not frontend `.env` values. They must be configured alongside the existing `RESEND_API_KEY` and `EMAIL_FROM_ADDRESS` secrets before deploying `contact-message` and `signup-alert`. The signup-alert endpoint is intentionally not callable from the browser; it is invoked by the `auth.users` database trigger using the matching Supabase Vault secret named `signup_alert_internal_secret`.
 
@@ -117,37 +117,46 @@ https://qfhjlqskucabzxepqbpl.supabase.co/functions/v1/paystack-webhook
 After setting it in Paystack test mode, you can run a routed sandbox proof plus webhook check with:
 
 ```bash
-npm run verify:webhook:routed
+corepack pnpm verify:webhook:routed
 ```
 
 To make the command fail when Paystack does not deliver a webhook event, use:
 
 ```bash
-npm run verify:webhook:routed -- --require-webhook
+corepack pnpm verify:webhook:routed -- --require-webhook
 ```
 
 To verify the production app shell and payment-route rewrites on `moniger.net`, run:
 
 ```bash
-npm run verify:production:routes
+corepack pnpm verify:production:routes
 ```
 
 To block a release when the linked Supabase project is missing `APP_BASE_URL`, run:
 
 ```bash
-npm run verify:release:security
+corepack pnpm verify:release:security
 ```
+
+To type-check every Supabase Edge Function entrypoint with the Deno version used by the current hosted runtime, run:
+
+```bash
+corepack pnpm check:edge-functions
+```
+
+This command runs Deno lint across `supabase/functions`, then type-checks each
+function entrypoint with the repository-pinned Deno version used by CI.
 
 To verify production-domain Paystack checkout initialization safely without completing any charge, run:
 
 ```bash
-npm run verify:production:live-init
+corepack pnpm verify:production:live-init
 ```
 
 If Paystack is intentionally still in `TEST` mode on production and you want to complete the test checkouts end-to-end without charging real money, run:
 
 ```bash
-npm run verify:production:live-init -- --complete-test-mode
+corepack pnpm verify:production:live-init -- --complete-test-mode
 ```
 
 ## Supabase Backend Surface
