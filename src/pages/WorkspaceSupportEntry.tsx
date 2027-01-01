@@ -43,18 +43,25 @@ const WorkspaceSupportEntry = () => {
         context.adminUserId,
         context.adminEmail,
         context.businessId,
+        context.authSessionId,
         context.expiresAt,
         context.reason,
         context.sessionId,
+        context.targetUserId,
         context.targetEmail,
         context.targetName,
         context.workspaceName,
       ];
       const validContext = requiredStrings.every((value) => typeof value === "string" && value.length > 0)
         && Date.parse(context.expiresAt) > Date.now();
-      if (!claims || !validContext || claims.sessionId !== context.sessionId || claims.adminUserId !== context.adminUserId) {
+      const claimsMatchContext = claims?.targetUserId === context.targetUserId && (
+        claims.hasLegacySupportMarker
+          ? claims.legacySessionId === context.sessionId && claims.legacyAdminUserId === context.adminUserId
+          : claims.authSessionId === context.authSessionId
+      );
+      if (!claims || !validContext || !context.authSessionId || !claimsMatchContext) {
         setFailed(true);
-        setMessage("The workspace session claims or expiry could not be verified.");
+        setMessage("The workspace session or its expiry could not be verified.");
         opener.postMessage({ error: "The workspace session token did not match its support context.", nonce, type: "MONIGER_SUPPORT_SESSION_FAILED" }, window.location.origin);
         return;
       }

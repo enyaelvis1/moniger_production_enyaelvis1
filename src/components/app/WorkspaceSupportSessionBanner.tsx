@@ -30,7 +30,9 @@ const WorkspaceSupportSessionBanner = () => {
   const claims = readAdminWorkspaceSupportClaims(session?.access_token ?? "");
   const contextMatchesToken = Boolean(
     context && claims && user?.id === claims.targetUserId &&
-    context.sessionId === claims.sessionId && context.adminUserId === claims.adminUserId,
+    (claims.hasLegacySupportMarker
+      ? context.sessionId === claims.legacySessionId && context.adminUserId === claims.legacyAdminUserId
+      : context.authSessionId === claims.authSessionId),
   );
 
   const leaveSupportSession = useCallback(async (reason: string, notifyServer: boolean) => {
@@ -51,7 +53,7 @@ const WorkspaceSupportSessionBanner = () => {
   }, [context?.sessionId, navigate, queryClient]);
 
   useEffect(() => {
-    if (!contextMatchesToken || !context || !session?.access_token || !isAdminWorkspaceSupportToken(session.access_token)) {
+    if (!contextMatchesToken || !context || !session?.access_token || !isAdminWorkspaceSupportToken(session.access_token, context)) {
       void leaveSupportSession("Workspace support access could not be validated. Sign in again to continue.", false);
       return;
     }

@@ -5,19 +5,23 @@ const WORKSPACE_SUPPORT_ENTRY_PATH = "/support/workspace-entry";
 export type AdminWorkspaceSupportContext = {
   adminUserId: string;
   adminEmail: string;
+  authSessionId?: string;
   businessId: string;
   expiresAt: string;
   reason: string;
   sessionId: string;
+  targetUserId: string;
   targetEmail: string;
   targetName: string;
   workspaceName: string;
 };
 
 export type AdminWorkspaceSupportClaims = {
-  adminUserId: string;
-  sessionId: string;
+  authSessionId: string;
   targetUserId: string;
+  legacyAdminUserId: string | null;
+  legacySessionId: string | null;
+  hasLegacySupportMarker: boolean;
 };
 
 export const getAdminWorkspaceSupportAuthStorageKey = (
@@ -54,9 +58,11 @@ export const readAdminWorkspaceSupportContext = (
       !isString(value.expiresAt) ||
       !isString(value.reason) ||
       !isString(value.sessionId) ||
+      !isString(value.targetUserId) ||
       !isString(value.targetEmail) ||
       !isString(value.targetName) ||
       !isString(value.workspaceName) ||
+      (value.authSessionId !== undefined && !isString(value.authSessionId)) ||
       !Number.isFinite(Date.parse(value.expiresAt))
     ) {
       return null;
@@ -65,10 +71,12 @@ export const readAdminWorkspaceSupportContext = (
     return {
       adminUserId: value.adminUserId,
       adminEmail: value.adminEmail,
+      ...(isString(value.authSessionId) ? { authSessionId: value.authSessionId } : {}),
       businessId: value.businessId,
       expiresAt: value.expiresAt,
       reason: value.reason,
       sessionId: value.sessionId,
+      targetUserId: value.targetUserId,
       targetEmail: value.targetEmail,
       targetName: value.targetName,
       workspaceName: value.workspaceName,
@@ -101,17 +109,42 @@ const decodeJwtPayload = (accessToken: string): Record<string, unknown> | null =
 
 export const readAdminWorkspaceSupportClaims = (accessToken: string): AdminWorkspaceSupportClaims | null => {
   const claims = decodeJwtPayload(accessToken);
-  const appMetadata = claims?.app_metadata;
-  if (!appMetadata || typeof appMetadata !== "object" || Array.isArray(appMetadata)) return null;
-
-  const metadata = appMetadata as Record<string, unknown>;
-  const sessionId = metadata.moniger_admin_support_session_id;
-  const adminUserId = metadata.moniger_admin_support_admin_id;
+  if (!claims) return null;
+  const metadata = claims.app_metadata && typeof claims.app_metadata === "object" && !Array.isArray(claims.app_metadata)
+    ? claims.app_metadata as Record<string, unknown>
+    : {};
+  const legacySessionId = metadata.moniger_admin_support_session_id;
+  const legacyAdminUserId = metadata.moniger_admin_support_admin_id;
+  const hasLegacySupportMarker = legacySessionId !== undefined || legacyAdminUserId !== undefined;
+  const authSessionId = claims.session_id;
   const targetUserId = claims?.sub;
-  if (!isString(sessionId) || !isString(adminUserId) || !isString(targetUserId)) return null;
+  if (!isString(authSessionId) || !isString(targetUserId)) return null;
 
-  return { adminUserId, sessionId, targetUserId };
+  return {
+    authSessionId,
+    targetUserId,
+    legacyAdminUserId: isString(legacyAdminUserId) ? legacyAdminUserId : null,
+    legacySessionId: isString(legacySessionId) ? legacySessionId : null,
+    hasLegacySupportMarker,
+  };
 };
 
-export const isAdminWorkspaceSupportToken = (accessToken: string | null | undefined) =>
-  Boolean(accessToken && readAdminWorkspaceSupportClaims(accessToken));
+export const isAdminWorkspaceSupportToken = (
+  accessToken: string | null | undefined,
+  context: AdminWorkspaceSupportContext | null = readAdminWorkspaceSupportContext(),
+) => {
+  if (!accessToken) return false;
+  const claims = readAdminWorkspaceSupportClaims(accessToken);
+  if (!claims) return false;
+  if (claims.hasLegacySupportMarker) {
+    // Legacy markers were account-wide and cannot prove which auth session got
+    // them. Keep every such token fail-closed until the user signs in again
+    // after the metadata cleanup migration.
+    return true;
+  }
+  return Boolean(
+    context?.authSessionId &&
+    claims.targetUserId === context.targetUserId &&
+    claims.authSessionId === context.authSessionId,
+  );
+};

@@ -661,7 +661,7 @@ Deno.serve(async (request) => {
   if (userError || !user) {
     return json({ error: "You need an active session before sending workspace emails." }, 401);
   }
-  const supportDenied = rejectAdminWorkspaceSupportRequest(request, corsHeaders);
+  const supportDenied = await rejectAdminWorkspaceSupportRequest(request, adminClient, corsHeaders);
   if (supportDenied) return supportDenied;
 
   let payload: DeliveryRequest;

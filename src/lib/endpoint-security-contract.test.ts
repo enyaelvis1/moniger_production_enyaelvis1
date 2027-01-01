@@ -86,6 +86,21 @@ describe("Supabase Edge Function security contracts", () => {
     expect(migration).toMatch(/alter default privileges for role postgres in schema public\s+revoke execute on functions from anon, authenticated/i);
   });
 
+  it("restores operational-access execution for authenticated members without exposing other workspace status", () => {
+    const migration = readFileSync(
+      resolve(process.cwd(), "supabase/migrations/20270101222343_restore_workspace_operational_access_for_members.sql"),
+      "utf8",
+    );
+
+    expect(migration).toContain("auth.jwt() ->> 'role' = 'service_role'");
+    expect(migration).toContain("public.is_business_member(p_business_id)");
+    expect(migration).toContain("grant execute on function public.has_workspace_operational_access(uuid) to authenticated, service_role");
+    expect(migration).toMatch(/revoke all on function public\.has_workspace_operational_access\(uuid\) from public, anon/i);
+    expect(migration).toContain("subscription.provider_subscription_id is not null");
+    expect(migration).not.toContain("subscription.last_payment_reference is not null");
+    expect(migration).not.toContain("provider_mode");
+  });
+
   it("bounds signed signup-alert nonce and signature fields", () => {
     const source = getFunctionSource("signup-alert");
     expect(source).toMatch(/nonce\.length > 128/);
@@ -187,10 +202,28 @@ describe("Supabase Edge Function security contracts", () => {
 
     expect(tokenFactory).toContain("verificationResponse.data.session");
     expect(tokenFactory).not.toContain("auth.admin.signOut");
+    expect(tokenFactory).not.toContain("updateUserById");
+    expect(tokenFactory).toContain("tokenClaims?.session_id");
+    expect(adminSource).toContain(".update({ auth_session_id: authSessionId })");
     expect(endActionIndex).toBeGreaterThan(-1);
     expect(endRecordIndex).toBeGreaterThan(endActionIndex);
     expect(revokeIndex).toBeGreaterThan(endRecordIndex);
     expect(expiryGuardIndex).toBeGreaterThan(revokeIndex);
+  });
+
+  it("binds workspace support restrictions to one auth session and clears legacy account-wide markers", () => {
+    const migration = readFileSync(
+      resolve(process.cwd(), "supabase/migrations/20270101160000_bind_admin_workspace_support_to_auth_sessions.sql"),
+      "utf8",
+    );
+    const edgeSupport = readFileSync(resolve(process.cwd(), "supabase/functions/_shared/admin-workspace-support.ts"), "utf8");
+
+    expect(migration).toContain("add column if not exists auth_session_id uuid");
+    expect(migration).toContain("session.auth_session_id::text = jwt_session_id");
+    expect(migration).toContain("raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)");
+    expect(migration).toContain("admin_workspace_support_is_regular_session");
+    expect(edgeSupport).toContain('.eq("auth_session_id", claims.authSessionId)');
+    expect(edgeSupport).toContain("hasLegacySupportMarker");
   });
 
   it("isolates support-tab authentication from the admin auth broadcast channel", () => {

@@ -856,7 +856,7 @@ Deno.serve(async (request) => {
     return json({ error: "The workspace subscription account could not be resolved." }, 401);
   }
   if (!isPublicSignupCheckout) {
-    const supportDenied = rejectAdminWorkspaceSupportRequest(request, corsHeaders);
+    const supportDenied = await rejectAdminWorkspaceSupportRequest(request, adminClient, corsHeaders);
     if (supportDenied) return supportDenied;
   }
 

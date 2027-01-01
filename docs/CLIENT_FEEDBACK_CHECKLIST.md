@@ -55,9 +55,12 @@ Current implementation branch: `develop`
 - [x] Show the recorded amount beside the catalog amount when they differ, require typed confirmation, and explain that the new amount takes effect at renewal with no immediate charge.
 - [x] Add a separate-tab, 20-minute, read-only support session so an admin can inspect the real workspace UI as its owner or active member while keeping the admin tab signed in.
 - [x] Restrict support reads to the selected workspace, block database and service-role mutations, block private Storage access, and audit start/end/failure.
-- [ ] Apply the support-session migration and deploy functions, then complete runtime/UAT checks for the workspace UI and a Paystack test plan.
+- [x] Skip account-session inventory writes for temporary support tokens, preventing expected read-only database denials while preserving inventory sync for normal user sessions.
+- [x] Replace account-wide temporary auth metadata markers with a database binding to the one support auth session, so normal password logins cannot inherit support mode.
+- [ ] Apply `20270101160000_bind_admin_workspace_support_to_auth_sessions.sql`, deploy the frontend and affected Edge Functions, then complete runtime/UAT checks for the workspace UI and a Paystack test plan.
 - **Test**
   - As Super Admin, open a workspace from Users, confirm the actual Dashboard appears in a separate tab with the support banner, and navigate key pages.
+  - While support access is being opened, sign in normally in a separate tab and confirm the customer lands in their workspace without inheriting the support banner or read-only restrictions.
   - End the session, reload, and confirm the support tab cannot read workspace records. Verify an expired session is also denied.
   - As Super Admin in Paystack test mode, apply the current catalog amount to a linked plan and confirm all attached records show the new amount, with no immediate charge.
 
@@ -659,6 +662,7 @@ For every workspace, execute the applicable feature matrix and record Pass/Fail,
 - [x] Keep Starter workspaces available without paid checkout.
 - [x] Lock Growth and Business workspace operations until the subscription is active; retain Dashboard and Workspace Settings for renewal.
 - [x] Require confirmed Paystack payment evidence for paid-plan access at the database RLS boundary; unpaid manual Growth/Business rows remain unavailable.
+- [ ] Apply migration `20270101222343_restore_workspace_operational_access_for_members.sql` to restore the authenticated RLS helper grant with member-scoped checks. This addresses the observed `permission denied for function has_workspace_operational_access` error and Funding-unavailable dashboard state.
 - [x] Add an explicit `expired` subscription state after an unpaid renewal date passes.
 - [x] Add idempotent owner reminders approximately 14 days and 48 hours before renewal.
 - [x] Add an expiry email and audit-friendly delivery records.

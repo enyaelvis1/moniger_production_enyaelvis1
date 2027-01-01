@@ -102,6 +102,7 @@ Current branch at review time: `codex/secure-definer-rpc-acls`
 - [x] Restrict `is_admin_user` to the current signed-in user and require workspace membership inside the paid-feature access helper.
 - [x] Pin the two mutable trigger-function search paths and revoke the default `PUBLIC` execute grant for future functions created by the migration owner.
 - [x] Applied migrations `20270101112059` and `20270101141849` to linked project `qfhjlqskucabzxepqbpl` on 2027-01-01 and verified the resulting SECURITY DEFINER execute grants and future-function defaults from Postgres.
+- [ ] Apply `20270101222343_restore_workspace_operational_access_for_members.sql`. The grant-hardening migration omitted `has_workspace_operational_access`, which is called by authenticated RLS policies. The follow-up restores its authenticated execute grant with an active-membership check and preserves the service-role path.
 - [x] Re-ran the linked database security advisor. Remaining findings are the intentional anonymous capability-token invitation preview, expected warnings for explicitly reviewed authenticated workspace/RLS functions, and two Supabase Auth configuration warnings listed below.
 - Invitation preview remains available to `anon` because the request must possess a high-entropy invitation token. No workspace write or invitation acceptance is allowed without a signed-in user whose email matches the invitation.
 - **Risk**
@@ -109,6 +110,7 @@ Current branch at review time: `codex/secure-definer-rpc-acls`
 - **Test**
   - Confirm anonymous direct RPC calls to financial settlement, payout reservation, team, session, MFA, and admin functions are denied.
   - Confirm authenticated users can call only explicitly allowed workspace functions, and arbitrary workspace IDs do not reveal paid entitlements.
+  - Confirm an active Growth/Business member can execute `has_workspace_operational_access` for their own workspace, a non-member receives `false`, and `anon` remains denied.
   - Confirm service-role Edge Function settlement and payout RPC calls continue to work and database triggers still fire.
   - Confirm registration email availability retains its current UX through `auth-email` and returns `429` when its email or IP limit is exceeded.
 
@@ -129,8 +131,11 @@ Current branch at review time: `codex/secure-definer-rpc-acls`
 - [x] Open the actual workspace UI only in a separate tab using a same-origin, nonce-checked `postMessage` handoff. The access token is not placed in the URL, the admin tab remains signed in as the admin, and the support tab displays its audited read-only state.
 - [x] Enforce the selected workspace boundary through restrictive RLS policies, including parent-scoped invoice items and the workspace row itself. Read-only global bank and bill-category reference data remains available; writes and Storage access are denied.
 - [x] Reject the support token in service-role functions that can change account security, email, payments, routing, subscriptions, funding, or payouts. The support-session endpoint verifies the JWT with Supabase Auth and checks session state on a short interval.
+- [x] Skip account-session inventory writes for support tokens in the client, while preserving the normal authenticated-user inventory sync; regression tests cover both paths.
+- [x] Bind new support read-only restrictions to the support token's unique auth session ID. The token flow no longer edits the target user's account-wide `app_metadata`; service-role Edge Function guards verify the database binding, and legacy support tokens remain restricted during rollout.
 - [x] Record session start and end with actor, target, workspace, reason, and session ID in the workspace audit log.
 - [x] Applied migration `20261228150000_enforce_expiring_admin_workspace_support.sql` and deployed `admin-console`, `workspace-support-session`, plus the eight affected service-role functions. All 17 configured functions are active. The production frontend is deployed. Authenticated support-session UAT remains pending.
+- [ ] Apply the follow-up migration `20270101160000_bind_admin_workspace_support_to_auth_sessions.sql`, deploy the updated frontend and affected Edge Functions, and verify a normal login made during support-session startup remains unrestricted.
 - **Risk**
   - An unscoped or write-capable support session could expose customer information or move money under a user's identity.
 - **Test**
