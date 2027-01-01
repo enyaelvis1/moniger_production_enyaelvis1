@@ -76,13 +76,17 @@ const normalizeWhitespace = (value: string) => value.replace(/\s+/g, " ").trim()
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
 const isValidEmailAddress = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const checkEmailRegistration = async (candidateEmail: string) => {
-  const { data, error } = await supabase.rpc("is_email_registered", {
-    p_email: candidateEmail,
+  const { data, error } = await supabase.functions.invoke("auth-email", {
+    body: {
+      action: "email_availability",
+      email: candidateEmail,
+    },
   });
+  const payload = data && typeof data === "object" ? data as { taken?: unknown } : null;
 
   return {
-    taken: Boolean(data),
-    error: error?.message ?? null,
+    taken: typeof payload?.taken === "boolean" ? payload.taken : false,
+    error: error?.message ?? (typeof payload?.taken === "boolean" ? null : "Email availability could not be checked."),
   };
 };
 
