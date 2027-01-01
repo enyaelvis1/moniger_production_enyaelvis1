@@ -4,6 +4,14 @@ Last reviewed: 2027-01-01
 
 This checklist is based on the current repository, the implementation source of truth, the security/UAT checklists, and the latest recorded production deployment. It separates verified implementation/deployment work from live-money, access, operational, and hosted-test gates that still need evidence.
 
+## 2027-01-01 code and hosted rollout evidence
+
+- [x] PR #111 merged the verified security and billing-eligibility candidate into `develop` at merge commit `dd4904c`. PR #112 promoted it to `main` at merge commit `b6aab26`.
+- [x] Applied linked migrations `20270101112059` and `20270101141849`. `supabase migration list --linked` confirms both versions are applied.
+- [x] Deployed all 17 changed Edge Functions. Active versions include `admin-console` v44, `auth-email` v15, `paystack-webhook` v26, `paystack-payments` v23, `workspace-subscriptions` v29, `workspace-payout-execution` v21, and all other configured functions. The complete live version list is available from `supabase functions list --project-ref qfhjlqskucabzxepqbpl`.
+- [x] Production public-route smoke passed after promotion, and the served registration bundle contains the email-availability action.
+- [ ] Authenticated workspace, support-session, cross-workspace denial, provider-replay, and abuse/concurrency UAT remain open. Supabase Auth OTP length and leaked-password protection also remain open.
+
 Use [`docs/tracking/PRODUCTION_READINESS_CLOSURE_CHECKLIST.md`](tracking/PRODUCTION_READINESS_CLOSURE_CHECKLIST.md) as the ordered execution plan for closing the current release blockers. Keep this checklist as the broader readiness inventory and record evidence in both documents when a gate is closed.
 
 ## Current production snapshot
@@ -22,8 +30,8 @@ Use [`docs/tracking/PRODUCTION_READINESS_CLOSURE_CHECKLIST.md`](tracking/PRODUCT
 - [ ] Resolve the 11 skipped rows with authoritative provider/bank information before considering the directory complete.
 - [x] Retire remote-only `admin-backfill-bank-codes` after confirming there are no repository callers or database cron jobs (2026-11-11); the deployed endpoint accepted its sync token in the query string and used fuzzy matching. Verified absent from the linked function list after deletion and removed its now-unused `BANK_CODES_SYNC_TOKEN` secret.
 - [x] Confirmed from the production pricing page and Paystack dashboard on 2027-01-01 that Paystack Live is in use and Growth is NGN 5,000/month. The Live Business provider plan remains NGN 89,000/month with zero subscribers, so the pricing reconciliation and full subscription checkout verification remain open. See `docs/tracking/PRODUCTION_BILLING_RECONCILIATION_CHECKLIST.md`.
-- [x] Corrected Admin Subscriptions revenue eligibility and Paystack price-update guards in the current local branch. The candidate records verified Paystack Live/Test mode and excludes Test and unverified subscriptions from MRR and repricing. Migration `20270101112059_add_subscription_provider_mode.sql` passed an isolated local schema replay but has not been applied to the linked production project. Changes are not committed or deployed, and no production database record or Paystack plan was changed. Historical provider mode still needs reconciliation. See `docs/tracking/PRODUCTION_BILLING_RECONCILIATION_CHECKLIST.md`.
-- [x] Hardened subscription confirmation redirects to require the configured app origin and tightened provider-action limits in the local candidate. These Edge Function changes are not yet deployed, so production behavior remains unchanged until rollout and staging verification.
+- [x] Deployed Admin Subscriptions revenue eligibility and Paystack price-update guards. Migration `20270101112059_add_subscription_provider_mode.sql` is applied and verified. The candidate records verified Paystack Live/Test mode and excludes Test and unverified subscriptions from MRR and repricing. No production Paystack plan or subscription was changed by this rollout. Historical provider mode and Reallawn record reconciliation remain open. See `docs/tracking/PRODUCTION_BILLING_RECONCILIATION_CHECKLIST.md`.
+- [x] Deployed the subscription confirmation redirect hardening and stricter provider-action limits. Production route smoke passed. Authenticated subscription and provider-flow UAT remain open.
 - [ ] Do not treat the app as cleared for public live-money use until billing records, subscription checkout, security, operations, and hosted UAT gates below are closed with evidence.
 - [ ] Reconfirm all deployment, migration, and function states against the linked production project before launch; repository checkboxes alone are not proof of current remote state.
 - [x] Re-ran `npm run verify:production:routes` on 2027-01-01. The production root and payment routes returned the app shell successfully, and the invalid demo callback rendered its expected safe state. This does not verify authenticated journeys or payment settlement.
@@ -78,9 +86,9 @@ Public launch with live payments is **NO-GO** until every P0 gate below has an o
 
 - [ ] Confirm `APP_BASE_URL`, frontend public URL, Paystack secrets, Resend secrets, Sentry, and analytics values are correct per environment.
 - [x] Compare linked production migration history with the repository: all 75 migrations match through `20261002173000`; no pending migration was reported (2026-11-10).
-- [ ] Deploy every changed Edge Function and record its deployed version, especially payment, webhook, subscription, payout, routing, email, and admin functions.
+- [x] Deployed all 17 changed Edge Functions on 2027-01-01. Current active versions are recorded in the rollout evidence above.
 - [x] Deno-lint all current Edge Function source and type-check all 17 entrypoints with Deno 2.1.4, matching the hosted runtime version recorded in recent logs. `pnpm check:edge-functions` is wired into the security-audit workflow. This is source/compile evidence only.
-- [ ] Verify changed functions in an authorized staging deployment. Runtime authorization, abuse-limit, cross-workspace, concurrency, and provider-retry scenarios remain untested. The current branch changes are not deployed.
+- [ ] The changed functions are deployed in production and the public route/registration bundle smoke checks passed. Authenticated runtime authorization, abuse-limit, cross-workspace, concurrency, and provider-retry tests in an authorized staging environment remain open.
 - [ ] Run the relevant webhook and checkout checks against safe staging or disposable fixtures. The release-security config check and public production-route smoke passed on 2027-01-01. Production verifiers that create customer/invoice records or complete checkout were intentionally not run.
 - [ ] Complete the remaining two-workspace RLS/storage authorization, public-function abuse, and provider replay tests from `docs/SECURITY_REMEDIATION_CHECKLIST_2026-10-02.md` in staging.
 - [ ] Verify MFA enrollment, recovery, session timeout, password reset, invitation, and sign-out flows on production.
