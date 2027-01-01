@@ -23,6 +23,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAdminAccess } from "@/admin/components/AdminRoute";
 import { createExportFileName, downloadCsvFile } from "@/lib/export";
+import { needsPaystackCatalogPriceUpdate } from "../../../supabase/functions/_shared/admin-subscription-billing.ts";
 import {
   AdminBadge,
   AdminEmpty,
@@ -91,11 +92,6 @@ const toFormState = (row: SubscriptionRow): SubscriptionFormState => ({
   startedAt: row.startedAt.slice(0, 10),
   status: row.status,
 });
-
-const needsCatalogPriceUpdate = (row: SubscriptionRow) =>
-  row.provider === "paystack" &&
-  Boolean(row.providerPlanCode) &&
-  Math.round(row.amount * 100) !== Math.round(row.catalogAmount * 100);
 
 const billingCycleLabel = {
   annual: "Annual",
@@ -439,6 +435,11 @@ const AdminSubscriptionsPage = () => {
                 <AdminBadge tone={planTone[row.plan]}>{row.plan}</AdminBadge>
                 <AdminBadge tone="neutral">{billingCycleLabel[row.billingCycle]}</AdminBadge>
                 <AdminBadge tone="neutral">{formatAdminCurrency(row.amount, row.currency)}</AdminBadge>
+                {row.provider === "paystack" ? (
+                  <AdminBadge tone={row.providerMode === "live" ? "success" : "warning"}>
+                    Paystack {row.providerMode ?? "mode unverified"}
+                  </AdminBadge>
+                ) : null}
               </div>
               <p className="mt-2 text-xs text-white/40">
                 Next renewal {row.nextRenewalAt ? formatAdminDate(row.nextRenewalAt) : "not scheduled"}
@@ -447,7 +448,7 @@ const AdminSubscriptionsPage = () => {
                 <PencilLine size={14} aria-hidden="true" />
                 Edit subscription
               </AdminGhostButton>
-              {adminAccess.role === "super_admin" && needsCatalogPriceUpdate(row) ? (
+              {adminAccess.role === "super_admin" && needsPaystackCatalogPriceUpdate(row, row.catalogAmount) ? (
                 <AdminGhostButton className="mt-2 w-full justify-center" onClick={() => { setPricingRow(row); setPriceConfirmation(""); }}>
                   <RefreshCw size={14} aria-hidden="true" />
                   Update recurring price
@@ -492,12 +493,17 @@ const AdminSubscriptionsPage = () => {
                       <p className="text-xs text-white/40">{row.ownerEmail}</p>
                     </div>
                   </td>
-                  <td className="px-3 py-3 sm:px-4"><AdminBadge tone={planTone[row.plan]}>{row.plan}</AdminBadge></td>
+                  <td className="px-3 py-3 sm:px-4">
+                    <AdminBadge tone={planTone[row.plan]}>{row.plan}</AdminBadge>
+                    {row.provider === "paystack" ? (
+                      <p className="mt-1 text-xs text-white/40">Paystack {row.providerMode ?? "mode unverified"}</p>
+                    ) : null}
+                  </td>
                   <td className="px-3 py-3 sm:px-4">{billingCycleLabel[row.billingCycle]}</td>
                   <td className="px-3 py-3 sm:px-4">
                     <div>
                       <p>{formatAdminCurrency(row.amount, row.currency)}</p>
-                      {needsCatalogPriceUpdate(row) ? (
+                      {needsPaystackCatalogPriceUpdate(row, row.catalogAmount) ? (
                         <p className="mt-1 text-xs text-amber-700">Catalog: {formatAdminCurrency(row.catalogAmount, row.currency)}</p>
                       ) : null}
                     </div>
@@ -517,7 +523,7 @@ const AdminSubscriptionsPage = () => {
                       >
                         <PencilLine size={14} aria-hidden="true" />
                       </button>
-                      {adminAccess.role === "super_admin" && needsCatalogPriceUpdate(row) ? (
+                      {adminAccess.role === "super_admin" && needsPaystackCatalogPriceUpdate(row, row.catalogAmount) ? (
                         <button
                           type="button"
                           className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-blue-400/25 bg-blue-500/10 px-2 text-xs font-medium text-blue-200 hover:bg-blue-500/20"

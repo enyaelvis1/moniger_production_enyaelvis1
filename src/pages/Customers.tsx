@@ -27,6 +27,7 @@ import {
   type AdvancedFilterState,
 } from "@/lib/advanced-filters";
 import { createFormValidator, getFriendlyErrorMessage, ValidationRules } from "@/lib/error-handling";
+import { getCustomerFormDraft } from "@/lib/customer-form-draft";
 import { isValidPhoneNumber, limitPhoneInput, normalizePhoneNumber, phonePlaceholder } from "@/lib/phone";
 import { importTemplates } from "@/lib/import-templates";
 import { nigeriaStates } from "@/lib/nigeria";
@@ -51,8 +52,8 @@ const normalizeOptionalText = (value: string) => {
   const normalized = normalizeRequiredText(value);
   return normalized || null;
 };
-const formHasValues = (form: CustomerFormState) =>
-  Object.values(form).some((value) => value.trim().length > 0);
+const formHasValues = <T extends object,>(form: T) =>
+  Object.values(form).some((value) => typeof value === "string" && value.trim().length > 0);
 
 const getErrorMessage = (error: unknown, fallbackMessage: string) =>
   getFriendlyErrorMessage(error, fallbackMessage);
@@ -226,6 +227,10 @@ const CustomersPage = () => {
     try {
       const parsedDraft = JSON.parse(draft) as Partial<CustomerFormState>;
       const restoredForm: CustomerFormState = {
+        accountName: "",
+        accountNumber: "",
+        bankId: "",
+        bankName: "",
         businessName: parsedDraft.businessName ?? "",
         cityState: parsedDraft.cityState ?? "",
         email: parsedDraft.email ?? "",
@@ -258,12 +263,13 @@ const CustomersPage = () => {
       return;
     }
 
-    if (!formHasValues(form)) {
+    const draft = getCustomerFormDraft(form);
+    if (!formHasValues(draft)) {
       window.sessionStorage.removeItem(customerDraftStorageKey);
       return;
     }
 
-    window.sessionStorage.setItem(customerDraftStorageKey, JSON.stringify(form));
+    window.sessionStorage.setItem(customerDraftStorageKey, JSON.stringify(draft));
   }, [customerDraftStorageKey, editingCustomerId, form, modalOpen]);
 
   const filtered = useMemo(() => {
@@ -349,10 +355,10 @@ const CustomersPage = () => {
         try {
           const parsedDraft = JSON.parse(draft) as Partial<CustomerFormState>;
           setForm({
-            accountName: parsedDraft.accountName ?? "",
-            accountNumber: parsedDraft.accountNumber ?? "",
-            bankId: parsedDraft.bankId ?? "",
-            bankName: parsedDraft.bankName ?? "",
+            accountName: "",
+            accountNumber: "",
+            bankId: "",
+            bankName: "",
             businessName: parsedDraft.businessName ?? "",
             cityState: parsedDraft.cityState ?? "",
             email: parsedDraft.email ?? "",

@@ -77,9 +77,13 @@ const fetchNotificationPreferences = async (businessId: string, userId: string):
     throw error;
   }
 
+  const savedPreferences = data && typeof data === "object" && !Array.isArray(data)
+    ? data as Partial<NotificationPreferenceState>
+    : {};
+
   return {
     ...defaultNotificationPreferences,
-    ...(data ?? {}),
+    ...savedPreferences,
   } as NotificationPreferenceState;
 };
 

@@ -282,7 +282,7 @@ const BillsPage = () => {
         type: "number-range",
       },
     ],
-    [vendors],
+    [categoriesOptions, vendors],
   );
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database } from "../_shared/database.types.ts";
 import { getConfiguredAppBaseUrl } from "../_shared/app-base-url.ts";
 import { escapeHtml, renderBrandedEmail } from "../_shared/branded-email.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
@@ -117,7 +118,7 @@ Deno.serve(async (request) => {
   }
   if (receivedSecret !== cronSecret) return json({ error: "Unauthorized." }, 401);
 
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const rateLimitResponse = await enforceEdgeRateLimit({
     actorKey: "cron",
     adminClient,

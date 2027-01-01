@@ -3,6 +3,7 @@ import {
   getCanonicalSummaryFromPaystackSubscription,
   getPlanFromCheckoutSession,
   getSubscriptionCodeFromWebhookPayload,
+  normalizePaystackProviderMode,
 } from "../../supabase/functions/_shared/paystack-subscriptions.ts";
 
 afterEach(() => {
@@ -10,6 +11,13 @@ afterEach(() => {
 });
 
 describe("paystack subscription helpers", () => {
+  it("accepts only Paystack's verified live and test transaction domains", () => {
+    expect(normalizePaystackProviderMode("live")).toBe("live");
+    expect(normalizePaystackProviderMode(" TEST ")).toBe("test");
+    expect(normalizePaystackProviderMode(undefined)).toBeNull();
+    expect(normalizePaystackProviderMode("sandbox")).toBeNull();
+  });
+
   it("extracts subscription codes from direct and nested webhook payloads", () => {
     expect(getSubscriptionCodeFromWebhookPayload({ subscription_code: "SUB_DIRECT" })).toBe("SUB_DIRECT");
     expect(

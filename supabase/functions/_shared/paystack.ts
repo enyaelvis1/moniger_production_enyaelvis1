@@ -1,4 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { MonigerSupabaseClient } from "./database.types.ts";
+import { toJson } from "./json.ts";
 import { deliverPaymentReceipt } from "./payment-receipts.ts";
 import { resolveMarketplaceRoutingMetadata } from "./paystack-marketplace-routing.ts";
 
@@ -50,30 +51,9 @@ export const toDateOnly = (value?: string | null, fallback = new Date().toISOStr
 export const toNumber = (value: number | string | null | undefined) => Number(value ?? 0);
 export const toKobo = (value: number | string) => Math.round(toNumber(value) * 100);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === "object" && !Array.isArray(value);
-
-const asNullableNumber = (value: unknown) => {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-
-  return null;
-};
-
-const asNullableString = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
-
 const fetchInvoiceContextByQuery = async (
-  invoiceQuery: Promise<{ data: unknown }>,
-  adminClient: ReturnType<typeof createClient>,
+  invoiceQuery: PromiseLike<{ data: unknown }>,
+  adminClient: MonigerSupabaseClient,
 ): Promise<InvoiceContext | null> => {
   const invoiceResponse = await invoiceQuery;
   const invoiceRecord = (invoiceResponse.data as InvoiceRow | null) ?? null;
@@ -99,8 +79,8 @@ const fetchInvoiceContextByQuery = async (
   };
 };
 
-export const fetchInvoiceContextByPaymentToken = async (
-  adminClient: ReturnType<typeof createClient>,
+export const fetchInvoiceContextByPaymentToken = (
+  adminClient: MonigerSupabaseClient,
   paymentToken: string,
 ): Promise<InvoiceContext | null> =>
   fetchInvoiceContextByQuery(
@@ -114,8 +94,8 @@ export const fetchInvoiceContextByPaymentToken = async (
     adminClient,
   );
 
-export const fetchInvoiceContextByInvoiceId = async (
-  adminClient: ReturnType<typeof createClient>,
+export const fetchInvoiceContextByInvoiceId = (
+  adminClient: MonigerSupabaseClient,
   invoiceId: string,
 ): Promise<InvoiceContext | null> =>
   fetchInvoiceContextByQuery(
@@ -130,7 +110,7 @@ export const fetchInvoiceContextByInvoiceId = async (
   );
 
 export const fetchLinkedPayment = async (
-  adminClient: ReturnType<typeof createClient>,
+  adminClient: MonigerSupabaseClient,
   businessId: string,
   invoiceId: string,
 ) => {
@@ -152,7 +132,7 @@ const completePaymentRecord = async ({
   paystackPayload,
   reference,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   customerName: string;
   invoice: InvoiceRow;
   paidAt: string;
@@ -178,9 +158,9 @@ const completePaymentRecord = async ({
     amount: toNumber(invoice.total_amount),
     counterparty_name: customerName,
     currency: invoice.currency,
-    gateway: "paystack",
+    gateway: "paystack" as const,
     gateway_response: `Paystack payment verified. Reference: ${reference}.`,
-    metadata: {
+    metadata: toJson({
       ...existingMetadata,
       document_number: invoice.invoice_number,
       marketplace_routing: marketplaceRoutingMetadata,
@@ -192,10 +172,10 @@ const completePaymentRecord = async ({
       provider_status: paystackPayload.status ?? "success",
       source: "paystack_public_link",
       verified: true,
-    },
+    }),
     paid_on: toDateOnly(paidAt),
     payment_reference: reference,
-    status: "completed",
+    status: "completed" as const,
   };
 
   if (existingPayment?.id) {
@@ -234,7 +214,7 @@ const notifyFinanceUsers = async ({
   businessId,
   invoiceNumber,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   amountLabel: string;
   businessId: string;
   invoiceNumber: string;
@@ -258,7 +238,7 @@ const notifyFinanceUsers = async ({
       link: "/payments",
       recipient_user_id: recipient.user_id,
       title: "Invoice payment received",
-      type: "payment",
+      type: "payment" as const,
     })),
   );
 };
@@ -367,7 +347,7 @@ export const settleInvoicePaystackPayment = async ({
   paystackPayload,
   reference,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   context: InvoiceContext;
   paidAt: string;
   paystackPayload: Record<string, unknown>;

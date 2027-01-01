@@ -2,7 +2,9 @@ export type SupportedLanguage = "en" | "fr";
 export type SupportedLocale = "en-NG" | "en-US" | "fr-FR";
 
 type TranslationParams = Record<string, string | number>;
-type TranslationTree = Record<string, string | TranslationTree>;
+interface TranslationTree {
+  [key: string]: string | TranslationTree;
+}
 
 const translations: Record<SupportedLanguage, TranslationTree> = {
   en: {

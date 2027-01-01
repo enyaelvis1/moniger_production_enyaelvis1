@@ -29,6 +29,7 @@ import {
   rescheduleWorkspaceBillPayout,
 } from "@/lib/workspace-payout-execution";
 import { getWorkspaceWalletFundingErrorMessage } from "@/lib/workspace-wallet-funding";
+import { getPaystackCheckoutUrl } from "@/lib/paystack-checkout-url";
 
 const getFundingStatusLabel = (status: string | null | undefined) => {
   switch (status) {
@@ -351,7 +352,7 @@ const WalletPage = () => {
         description: "Redirecting you to the payment provider now.",
       });
       setFundWorkspaceDialogOpen(false);
-      window.location.assign(result.checkoutUrl);
+      window.location.assign(getPaystackCheckoutUrl(result.checkoutUrl));
     } catch (error) {
       toast({
         title: "Unable to start wallet funding",

@@ -66,7 +66,7 @@ const asNullableString = (value: unknown) => (typeof value === "string" && value
 
 const toJsonLike = (value: unknown): JsonLike | null => {
   if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return value;
+    return value as JsonLike;
   }
 
   if (Array.isArray(value)) {

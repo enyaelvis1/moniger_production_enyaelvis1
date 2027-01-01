@@ -142,11 +142,13 @@ The current build already emits a large chunk warning. Routes are still imported
 
 ### Outcome
 
-Phase 4 is complete because the current tracked public-route baseline now meets the threshold:
+Phase 4 is complete. The latest local production-build Lighthouse run on 2027-01-01 meets the threshold:
 
-- Performance: `82`
-- Accessibility: `93`
-- Best Practices: `96`
+- Performance: `94`
+- Accessibility: `96`
+- Best Practices: `100`
+- Largest Contentful Paint: `1.8s`
+- Cumulative Layout Shift: `0`
 
 ### Current evidence for this phase
 

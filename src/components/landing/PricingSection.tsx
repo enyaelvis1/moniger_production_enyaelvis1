@@ -8,6 +8,7 @@ import { useSubscriptionManagement } from "@/hooks/use-subscription-management";
 import { usePublicPricingCatalog } from "@/hooks/use-public-pricing-catalog";
 import { useSupabaseSession } from "@/hooks/use-supabase-session";
 import { useToast } from "@/hooks/use-toast";
+import { getPaystackCheckoutUrl } from "@/lib/paystack-checkout-url";
 import {
   createSubscriptionIntentPath,
   getDefaultSubscriptionBillingCycle,
@@ -58,7 +59,7 @@ const PricingSection = () => {
     result: WorkspaceSubscriptionActionResult;
   }) => {
     if (result.kind === "checkout") {
-      window.location.assign(result.authorizationUrl);
+      window.location.assign(getPaystackCheckoutUrl(result.authorizationUrl));
       return;
     }
 

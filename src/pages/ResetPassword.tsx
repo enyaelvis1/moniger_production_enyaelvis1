@@ -104,7 +104,7 @@ const ResetPasswordPage = () => {
     return () => {
       isMounted = false;
     };
-  }, [location.hash, location.search]);
+  }, [location.hash, location.pathname, location.search]);
 
   const handleSubmit = async () => {
     const errors = validatePasswordChangeForm({

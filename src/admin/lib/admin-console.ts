@@ -470,6 +470,7 @@ export type AdminSubscriptionsResponse = {
     plan: "business" | "growth" | "starter";
     provider: string;
     providerCustomerId: string | null;
+    providerMode: "live" | "test" | null;
     providerPlanCode: string | null;
     providerPlanSubscriptionCount: number;
     providerSubscriptionId: string | null;
@@ -624,6 +625,8 @@ export type AdminConsoleAction =
   | "subscriptions.update"
   | "subscriptions.apply_catalog_price"
   | "subscriptions.delete"
+  | "payouts.list"
+  | "payouts.export"
   | "payments.list"
   | "payments.export"
   | "payments.reconcile"

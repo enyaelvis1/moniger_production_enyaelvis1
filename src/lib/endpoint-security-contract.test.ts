@@ -69,6 +69,13 @@ describe("Supabase Edge Function security contracts", () => {
     expect(source).toContain("maxRequests: 2");
   });
 
+  it("gives Paystack transaction verification and subscription provider calls narrower limits than reads", () => {
+    expect(getFunctionSource("paystack-payments")).toMatch(/payload\.action === "verify-payment"[\s\S]{0,80}\? 10/);
+    expect(getFunctionSource("workspace-subscriptions")).toMatch(/payload\.action === "self\.verify-checkout"[\s\S]{0,80}\? 8/);
+    expect(getFunctionSource("workspace-wallet-funding")).toContain('maxRequests: payload.action === "self.initialize-topup" ? 5 : 8');
+    expect(getFunctionSource("workspace-payout-routing")).toContain("maxRequests: invokesProvider ? 10 : 60");
+  });
+
   it("classifies admin actions through the tested read-only allowlist", () => {
     const source = getFunctionSource("admin-console");
     expect(source).toContain("isHighImpactAdminAction(requestBody.action)");
@@ -94,11 +101,28 @@ describe("Supabase Edge Function security contracts", () => {
     const source = getFunctionSource("admin-console");
     expect(source).toContain('case "subscriptions.apply_catalog_price"');
     expect(source).toContain('confirmation !== "APPLY CURRENT PRICE"');
+    expect(source).toContain("isEligiblePaystackSubscriptionForBilling");
+    expect(source).toContain("areActivePaystackPlanSubscriptionsConsistent");
+    expect(source).toContain("provider_mode");
+    expect(source).toContain('providerMode: asNullableString(current.provider_mode)');
+    expect(source).toContain("provider_subscription_id, next_renewal_at");
     expect(source).toContain('https://api.paystack.co/plan/${encodeURIComponent(providerPlanCode)}');
     expect(source).toContain("update_existing_subscriptions: true");
     expect(source).toContain("providerAlreadyAtCatalogPrice");
     expect(source).toContain("Paystack accepted the update request, but its new plan price could not be confirmed.");
     expect(source).toContain("Paystack’s plan amount or interval does not match");
+  });
+
+  it("captures Paystack live/test mode from verified transactions and excludes unverified rows from live billing", () => {
+    const subscriptionSource = getFunctionSource("workspace-subscriptions");
+    const webhookSource = getFunctionSource("paystack-webhook");
+    const billingHelper = readFileSync(resolve(process.cwd(), "supabase/functions/_shared/admin-subscription-billing.ts"), "utf8");
+    const migration = readFileSync(resolve(process.cwd(), "supabase/migrations/20270101112059_add_subscription_provider_mode.sql"), "utf8");
+
+    expect(subscriptionSource).toContain("normalizePaystackProviderMode(transaction.domain)");
+    expect(webhookSource).toContain("normalizePaystackProviderMode(paystackVerification.domain)");
+    expect(billingHelper).toContain('row.providerMode?.toLowerCase() === "live"');
+    expect(migration).toContain("check (provider_mode in ('live', 'test'))");
   });
 
   it("makes workspace support access read-only, workspace scoped, and expiring", () => {
@@ -157,6 +181,12 @@ describe("Supabase Edge Function security contracts", () => {
     expect(migration).toMatch(/on conflict \(scope, subject_hash\) do update/i);
     expect(migration).toMatch(/grant execute on function[\s\S]*?to service_role/i);
     expect(migration).not.toMatch(/grant execute on function[\s\S]*?to anon|grant execute on function[\s\S]*?to authenticated/i);
+  });
+
+  it("binds local Vite servers to localhost unless a developer explicitly opts into another host", () => {
+    const viteConfig = readFileSync(resolve(process.cwd(), "vite.config.ts"), "utf8");
+    expect(viteConfig).toContain('host: process.env.VITE_DEV_HOST || "127.0.0.1"');
+    expect(viteConfig).toContain('host: process.env.VITE_PREVIEW_HOST || "127.0.0.1"');
   });
 
   it("covers every deployed function directory except shared modules", () => {

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
 import { enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 import { renderBrandedEmail } from "../_shared/branded-email.ts";
 import { buildSignupAlertSignaturePayload, isSignupAlertTimestampFresh, isValidSignupAlertUserId, verifySignupAlertSignature } from "../_shared/signup-alert-auth.ts";
@@ -28,7 +29,7 @@ Deno.serve(async (request) => {
     return genericAcceptedResponse();
   }
 
-  let adminClient: ReturnType<typeof createClient> | null = null;
+  let adminClient: MonigerSupabaseClient | null = null;
   let signupEventId = "";
   try {
     const parsedPayload = await request.json().catch(() => null);
@@ -53,7 +54,7 @@ Deno.serve(async (request) => {
     const recipients = (Deno.env.get("SIGNUP_ALERT_RECIPIENTS") || "foxyrule@gmail.com,admin@moniger.net").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
     if (!supabaseUrl || !serviceRoleKey || !resendApiKey || !fromAddress || recipients.length === 0) return json({ error: "Signup alert delivery is not configured." }, 500);
 
-    adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
+    adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
     const nonceResponse = await adminClient.rpc("consume_signup_alert_nonce", {
       p_issued_at: new Date(issuedAt * 1000).toISOString(),
       p_nonce: nonce,

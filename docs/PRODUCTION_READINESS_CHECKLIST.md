@@ -1,8 +1,10 @@
 # Moniger Production Readiness Checklist
 
-Last reviewed: 2026-11-11
+Last reviewed: 2027-01-01
 
 This checklist is based on the current repository, the implementation source of truth, the security/UAT checklists, and the latest recorded production deployment. It separates verified implementation/deployment work from live-money, access, operational, and hosted-test gates that still need evidence.
+
+Use [`docs/tracking/PRODUCTION_READINESS_CLOSURE_CHECKLIST.md`](tracking/PRODUCTION_READINESS_CLOSURE_CHECKLIST.md) as the ordered execution plan for closing the current release blockers. Keep this checklist as the broader readiness inventory and record evidence in both documents when a gate is closed.
 
 ## Current production snapshot
 
@@ -19,8 +21,13 @@ This checklist is based on the current repository, the implementation source of 
 - [x] Apply 31 reviewed exact/declared-alias matches after typed confirmation; a fresh preview confirms exactly 11 unmatched rows remain.
 - [ ] Resolve the 11 skipped rows with authoritative provider/bank information before considering the directory complete.
 - [x] Retire remote-only `admin-backfill-bank-codes` after confirming there are no repository callers or database cron jobs (2026-11-11); the deployed endpoint accepted its sync token in the query string and used fuzzy matching. Verified absent from the linked function list after deletion and removed its now-unused `BANK_CODES_SYNC_TOKEN` secret.
-- [ ] Do not treat the app as cleared for public live-money use yet: the implementation tracker and UAT guide still report Paystack production TEST mode and no completed low-value live charge evidence.
+- [x] Confirmed from the production pricing page and Paystack dashboard on 2027-01-01 that Paystack Live is in use and Growth is NGN 5,000/month. The Live Business provider plan remains NGN 89,000/month with zero subscribers, so the pricing reconciliation and full subscription checkout verification remain open. See `docs/tracking/PRODUCTION_BILLING_RECONCILIATION_CHECKLIST.md`.
+- [x] Corrected Admin Subscriptions revenue eligibility and Paystack price-update guards in the current local branch. The candidate records verified Paystack Live/Test mode and excludes Test and unverified subscriptions from MRR and repricing. Migration `20270101112059_add_subscription_provider_mode.sql` passed an isolated local schema replay but has not been applied to the linked production project. Changes are not committed or deployed, and no production database record or Paystack plan was changed. Historical provider mode still needs reconciliation. See `docs/tracking/PRODUCTION_BILLING_RECONCILIATION_CHECKLIST.md`.
+- [x] Hardened subscription confirmation redirects to require the configured app origin and tightened provider-action limits in the local candidate. These Edge Function changes are not yet deployed, so production behavior remains unchanged until rollout and staging verification.
+- [ ] Do not treat the app as cleared for public live-money use until billing records, subscription checkout, security, operations, and hosted UAT gates below are closed with evidence.
 - [ ] Reconfirm all deployment, migration, and function states against the linked production project before launch; repository checkboxes alone are not proof of current remote state.
+- [x] Re-ran `npm run verify:production:routes` on 2027-01-01. The production root and payment routes returned the app shell successfully, and the invalid demo callback rendered its expected safe state. This does not verify authenticated journeys or payment settlement.
+- [x] Re-ran `corepack pnpm@10.33.2 verify:release:security` on 2027-01-01. The check confirms `APP_BASE_URL` is configured for project `qfhjlqskucabzxepqbpl`. It does not read secret values or validate every environment setting.
 
 ## Go / no-go decision
 
@@ -37,7 +44,7 @@ Public launch with live payments is **NO-GO** until every P0 gate below has an o
 ## Release decision
 
 - [ ] Do not call the platform fully production-ready until the live Paystack cutover and live invoice/subscription verification are recorded in `docs/tracking/IMPLEMENTATION_SOURCE_OF_TRUTH.md`.
-- [x] Resolve the current lint errors before merging a release branch; non-blocking Fast Refresh and hook-dependency warnings remain for follow-up cleanup.
+- [x] Resolve lint errors and the three hook-dependency warnings. The 2027-01-01 full lint run had zero errors and 26 non-blocking React Fast Refresh warnings.
 - [x] Allow the configured Amplitude endpoints and regional Sentry ingest hosts in the production CSP; browser delivery still requires hosted verification with production environment variables.
 - [ ] Run hosted authenticated Playwright journeys with production-like QA accounts and record the results.
 - [ ] Confirm support/contact delivery, signup alerts, data-retention procedures, and test-data cleanup before inviting customers. The implementation is present in this branch; hosted delivery and retention verification remain pending.
@@ -52,6 +59,7 @@ Public launch with live payments is **NO-GO** until every P0 gate below has an o
 - [x] Perform and record one low-value live invoice payment: the user reported successful checkout/callback; linked database confirms a ₦100 NGN payment `completed`, invoice `paid` with ₦100 paid, and Paystack `charge.success` with `domain=live` processed at 2026-11-11 06:24:29 UTC with zero retries.
 - [ ] Confirm the customer received the live invoice receipt email.
 - [ ] Perform and record one low-value live Growth checkout and one Business checkout: pricing → Paystack recurring checkout → callback → webhook → active subscription.
+- [ ] Reconcile Live Paystack Business pricing from NGN 89,000 to the approved NGN 8,000 monthly catalog rate. The Live Business plan currently has zero subscribers, and the current Paystack dashboard account lacks permission to update it. Track the account-admin step in `docs/tracking/PRODUCTION_BILLING_RECONCILIATION_CHECKLIST.md`.
 - [x] Confirmed one live `charge.success` webhook was accepted and processed with zero retries for the ₦100 payment (2026-11-11).
 - [ ] Verify webhook idempotency, retry behavior, and failure alerting in a safe test environment.
 - [ ] Verify wallet funding and outgoing payout provider settlement in the live environment, including failed, reversed, scheduled, cancelled, and retried states.
@@ -71,7 +79,9 @@ Public launch with live payments is **NO-GO** until every P0 gate below has an o
 - [ ] Confirm `APP_BASE_URL`, frontend public URL, Paystack secrets, Resend secrets, Sentry, and analytics values are correct per environment.
 - [x] Compare linked production migration history with the repository: all 75 migrations match through `20261002173000`; no pending migration was reported (2026-11-10).
 - [ ] Deploy every changed Edge Function and record its deployed version, especially payment, webhook, subscription, payout, routing, email, and admin functions.
-- [ ] Run `npm run verify:release:security` and the relevant production route/webhook/checkout checks against a safe staging or disposable fixture; never run scripts that create financial side effects casually against production.
+- [x] Deno-lint all current Edge Function source and type-check all 17 entrypoints with Deno 2.1.4, matching the hosted runtime version recorded in recent logs. `pnpm check:edge-functions` is wired into the security-audit workflow. This is source/compile evidence only.
+- [ ] Verify changed functions in an authorized staging deployment. Runtime authorization, abuse-limit, cross-workspace, concurrency, and provider-retry scenarios remain untested. The current branch changes are not deployed.
+- [ ] Run the relevant webhook and checkout checks against safe staging or disposable fixtures. The release-security config check and public production-route smoke passed on 2027-01-01. Production verifiers that create customer/invoice records or complete checkout were intentionally not run.
 - [ ] Complete the remaining two-workspace RLS/storage authorization, public-function abuse, and provider replay tests from `docs/SECURITY_REMEDIATION_CHECKLIST_2026-10-02.md` in staging.
 - [ ] Verify MFA enrollment, recovery, session timeout, password reset, invitation, and sign-out flows on production.
 - [ ] Verify non-admin users cannot access `/admin/*`; verify support and super-admin permissions separately.
@@ -93,6 +103,7 @@ Public launch with live payments is **NO-GO** until every P0 gate below has an o
 - [ ] Back up production data and test a restore or recovery procedure.
 - [ ] Define incident severity, on-call contact, provider escalation contacts, customer status communication, and who can pause checkout/payouts.
 - [ ] Define a launch-day monitoring window and daily reconciliation owner for the first week; document stop conditions and rollback triggers.
+- [ ] Establish a recurring production operations and security review meeting with an owner, attendees, cadence, standing billing/security/reliability agenda, and an action log with decisions, owners, and due dates.
 
 ### Public-use acceptance and customer support
 
@@ -244,9 +255,9 @@ Current state: **Substantially implemented.** The admin console includes dashboa
 - [x] Add shared public skip navigation, main landmarks, labeled primary navigation, accessible form labels/focus states, and async status announcements; page-specific accessibility parity remains follow-up work.
 - [ ] Check color contrast in both light and dark themes and across disabled/error/success states.
 - [x] Run an axe contrast audit on public Pricing and Contact at desktop width; both pass after the Contact link color correction (`tests/e2e/public-contrast-audit.spec.ts`).
-- [ ] Optimize the large vendor chunks and confirm acceptable LCP/INP/CLS on a mid-range mobile device and Nigerian mobile network profile.
-- [x] Reduce landing-page deferred-section preload distance from 500px to 200px so below-the-fold animation/chart dependencies do not compete as early with first paint; Lighthouse retest remains required for the final threshold.
-- [ ] Add cookie/analytics consent behavior and verify CSP-compatible analytics configuration.
+- [x] Verify the production-build landing route with mobile-mode Lighthouse: Performance 0.94, Accessibility 0.96, Best Practices 1.00, LCP 1.8s, TBT 220ms, and CLS 0. This lab result meets the repository thresholds; real mid-range-device and Nigerian-network field data remain open.
+- [x] Reduce landing-page deferred-section preload distance from 500px to 200px so below-the-fold animation/chart dependencies do not compete as early with first paint.
+- [x] Keep Amplitude opted out by default and enable it only after the signed-in user's explicit analytics preference. Public visitors and users without a saved opt-in are not tracked. Legal/privacy review of the notice and retention policy remains open.
 
 ### UI audit checklist
 
@@ -275,7 +286,7 @@ Use this checklist for each public, authenticated, and admin surface. Record the
 - [x] Confirm the email CTA has a visible focus state, browser-level valid-email behavior, and a clear route to signup.
 - [x] Confirm the product screenshot has meaningful alt text and does not dominate the first viewport on mobile.
 - [x] Check reduced-motion behavior for hero entrance effects and floating visual elements.
-- [ ] Measure hero LCP and confirm the primary dashboard image remains optimized and non-blocking.
+- [x] Measure landing-page LCP in the 2027-01-01 production-build Lighthouse run. The reported LCP is 1.8s; the image loading strategy is documented above.
 - [ ] Capture before/after screenshots and record remaining P1/P2 visual issues with owners.
 
 ### Authenticated workspace
@@ -298,12 +309,16 @@ Use this checklist for each public, authenticated, and admin surface. Record the
 
 The following checks were run during this review:
 
-- [x] `npm test` — 28 test files passed, 107 tests passed.
-- [x] `npm run build` — passed.
-- [x] `npm run lint` — passed with 0 errors; 27 non-blocking hook/Fast Refresh warnings remain for follow-up cleanup.
-- [x] `npm run perf:bundles` — recorded the current vendor payloads; the largest is the charts vendor at approximately 416 kB.
-- [ ] `LIGHTHOUSE_PORT=4174 npm run perf:lighthouse` — accessibility 0.96 and best-practices 0.96 passed; performance 0.57 remained below the 0.75 threshold, with local LCP at approximately 6.2s.
-- [x] Production route smoke review — `/`, `/pricing`, `/contact`, `/about`, and `/help-centre` were requested with Playwright.
+- [x] `corepack pnpm@10.33.2 test` — 60 test files passed, 338 tests passed.
+- [x] `corepack pnpm@10.33.2 build` — passed.
+- [x] `corepack pnpm@10.33.2 lint` — passed with 0 errors and 26 non-blocking React Fast Refresh warnings. The three hook-dependency warnings were corrected.
+- [x] `corepack pnpm@10.33.2 exec tsc --noEmit -p tsconfig.app.json` — passed. Two server-only test entrypoints that import Deno remote types are excluded from the frontend app check; Vitest runs those tests and Deno checks their Edge Function source.
+- [x] `corepack pnpm@10.33.2 check:edge-functions` with Deno 2.1.4 — lint passed for all 40 Edge Function source files and all 17 entrypoints passed type-checking.
+- [x] `corepack pnpm@10.33.2 audit --audit-level=high` — no known vulnerabilities.
+- [x] `corepack pnpm@10.33.2 perf:bundles` — recorded the current vendor payloads; the largest is the charts vendor at approximately 407 kB. It is not on the public landing-page critical path; authenticated reports-route chunking remains a follow-up.
+- [x] `LIGHTHOUSE_PORT=4176 corepack pnpm@10.33.2 perf:lighthouse` — Performance 0.94, Accessibility 0.96, Best Practices 1.00, LCP 1.8s, TBT 220ms, CLS 0. The local lab run passed the configured thresholds. Field performance remains unmeasured.
+- [x] `corepack pnpm@10.33.2 verify:production:routes` — production `/`, `/pay/test-token`, and `/pay/test-token/confirmed` returned the app shell; callback route displayed its expected invalid-fixture message. This does not verify authenticated or financial flows.
+- [x] `corepack pnpm@10.33.2 verify:release:security` — passed on 2027-01-01 and confirmed `APP_BASE_URL` exists. It does not validate secret values or all environment variables.
 - [ ] Authenticated production Playwright journeys — require configured QA credentials and payment-path fixtures.
 - [ ] Live Paystack invoice and subscription charges — intentionally not performed during this review.
 

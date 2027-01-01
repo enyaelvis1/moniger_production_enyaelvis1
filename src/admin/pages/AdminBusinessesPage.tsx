@@ -7,6 +7,7 @@ import {
   MoreVertical,
   Search,
   ShieldAlert,
+  UserCheck,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -329,7 +330,7 @@ const AdminBusinessesPage = () => {
         syncProvider,
       });
 
-      if (!validation.ok) {
+      if (validation.ok === false) {
         toast({
           title: validation.error.title,
           description: validation.error.description,
@@ -371,7 +372,7 @@ const AdminBusinessesPage = () => {
       syncProvider,
     });
 
-    if (!validation.ok) {
+    if (validation.ok === false) {
       toast({
         title: validation.error.title,
         description: validation.error.description,

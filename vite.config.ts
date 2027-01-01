@@ -1,7 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
-import path from "path";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { componentTagger } from "lovable-tagger";
+
+const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 
 const getManualChunkName = (id: string) => {
   if (!id.includes("node_modules")) {
@@ -78,11 +81,14 @@ const getManualChunkName = (id: string) => {
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   server: {
-    host: "::",
+    host: process.env.VITE_DEV_HOST || "127.0.0.1",
     port: 8080,
     hmr: {
       overlay: false,
     },
+  },
+  preview: {
+    host: process.env.VITE_PREVIEW_HOST || "127.0.0.1",
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
   build: {
@@ -95,7 +101,7 @@ export default defineConfig(({ mode }) => ({
   },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(projectRoot, "./src"),
     },
     dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
   },

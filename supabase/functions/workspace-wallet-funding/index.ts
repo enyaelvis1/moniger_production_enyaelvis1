@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
+import { toJson } from "../_shared/json.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { getAppBaseUrl } from "../_shared/paystack-subscriptions.ts";
@@ -214,7 +216,7 @@ const loadManagedBusiness = async ({
   businessId,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   userId: string;
 }): Promise<BusinessContext | null> => {
@@ -260,7 +262,7 @@ const loadWallet = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
 }): Promise<WalletRow | null> => {
   const response = await adminClient
@@ -280,7 +282,7 @@ const loadFundingSessionByReference = async ({
   adminClient,
   reference,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   reference: string;
 }): Promise<FundingSessionRow | null> => {
   const response = await adminClient
@@ -304,22 +306,18 @@ const applyFundingCompletion = async ({
   businessId,
   fundingSessionId,
   paidAt,
-  payerName,
-  payerEmail,
   providerMetadata,
   reference,
   walletId,
   currency,
   updatedBy,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   amount: number;
   businessId: string;
   currency: string;
   fundingSessionId: string;
   paidAt: string;
-  payerEmail: string;
-  payerName: string | null;
   providerMetadata: Record<string, unknown>;
   reference: string;
   updatedBy: string | null;
@@ -330,9 +328,9 @@ const applyFundingCompletion = async ({
     p_business_id: businessId,
     p_funding_session_id: fundingSessionId,
     p_paid_at: paidAt,
-    p_provider_metadata: providerMetadata,
+    p_provider_metadata: toJson(providerMetadata),
     p_reference: reference,
-    p_updated_by: updatedBy,
+    p_updated_by: updatedBy ?? undefined,
     p_wallet_id: walletId,
     p_currency: currency,
   });
@@ -373,7 +371,7 @@ Deno.serve(async (request) => {
     return json({ error: "Missing authorization header." }, 401);
   }
 
-  const requestClient = createClient(supabaseUrl, supabaseAnonKey, {
+  const requestClient = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     global: {
       headers: {
         Authorization: authHeader,
@@ -381,7 +379,7 @@ Deno.serve(async (request) => {
     },
   });
 
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -416,7 +414,7 @@ Deno.serve(async (request) => {
     actorKey: user.id,
     adminClient,
     corsHeaders,
-    maxRequests: payload.action === "self.initialize-topup" ? 5 : 20,
+    maxRequests: payload.action === "self.initialize-topup" ? 5 : 8,
     request,
     scope: `workspace-wallet-funding:${payload.action}`,
     windowSeconds: 60,
@@ -671,8 +669,6 @@ Deno.serve(async (request) => {
         typeof providerVerification.paid_at === "string" && providerVerification.paid_at.trim()
           ? providerVerification.paid_at
           : new Date().toISOString(),
-      payerEmail: fundingSession.payer_email,
-      payerName: fundingSession.payer_name,
       providerMetadata: {
         paystack_verification: providerVerification,
       },
@@ -704,6 +700,13 @@ Deno.serve(async (request) => {
   } catch (error) {
     const details = getFundingErrorDetails(error);
     logSafeEdgeError("workspace-wallet-funding processing failed", error);
+    console.error("workspace-wallet-funding processing context", {
+      action: payload.action,
+      errorCode: details.code,
+      errorName: details.name,
+      processingStage,
+      ...(diagnosticReference ? { reference: diagnosticReference } : {}),
+    });
     return json(
       {
         error: "The wallet funding handler failed.",

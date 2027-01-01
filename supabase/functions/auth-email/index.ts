@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
 import { buildPasswordResetEmail } from "../_shared/auth-reset-email.ts";
 import { enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
@@ -131,7 +132,7 @@ const bumpRateLimitWindow = async ({
   scope,
   windowStartedAt,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   action: string;
   keyHash: string;
   scope: "email" | "ip";
@@ -148,7 +149,7 @@ const bumpRateLimitWindow = async ({
     throw response.error;
   }
 
-  return typeof response.data === "number" ? response.data : Number(response.data ?? 0);
+  return Number(response.data ?? 0);
 };
 
 const resolveRecipientName = async ({
@@ -156,7 +157,7 @@ const resolveRecipientName = async ({
   email,
   generatedLinkData,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   email: string;
   generatedLinkData: unknown;
 }) => {
@@ -235,7 +236,7 @@ Deno.serve(async (request) => {
     const appBaseUrl = getAppBaseUrl(request);
     const redirectTo = `${appBaseUrl}/reset-password`;
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false },
     });
 

@@ -1,4 +1,5 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { MonigerSupabaseClient } from "./database.types.ts";
+import { toJson } from "./json.ts";
 
 export const recordFinanceAuditLog = async ({
   action,
@@ -12,7 +13,7 @@ export const recordFinanceAuditLog = async ({
 }: {
   action: string;
   actorUserId?: string | null;
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   detail?: Record<string, unknown>;
   entityId?: string | null;
@@ -24,7 +25,7 @@ export const recordFinanceAuditLog = async ({
       action,
       actor_user_id: actorUserId,
       business_id: businessId,
-      detail,
+      detail: toJson(detail),
       entity_id: entityId,
       entity_type: entityType,
       summary,
