@@ -55,6 +55,37 @@ describe("Supabase Edge Function security contracts", () => {
     expect(getFunctionSource("auth-email")).toMatch(/email\.length > 254/);
   });
 
+  it("rate-limits registration email availability and keeps the auth-user lookup server-side", () => {
+    const endpoint = getFunctionSource("auth-email");
+    const registrationPage = readFileSync(resolve(process.cwd(), "src/pages/Register.tsx"), "utf8");
+
+    expect(endpoint).toContain('action === "email_availability"');
+    expect(endpoint).toContain("EMAIL_AVAILABILITY_MAX_ATTEMPTS");
+    expect(endpoint).toContain("EMAIL_AVAILABILITY_IP_MAX_ATTEMPTS");
+    expect(endpoint).toContain('adminClient.rpc("is_email_registered"');
+    expect(registrationPage).toContain('supabase.functions.invoke("auth-email"');
+    expect(registrationPage).not.toContain('supabase.rpc("is_email_registered"');
+  });
+
+  it("restricts SECURITY DEFINER grants and prevents admin-ID enumeration", () => {
+    const migration = readFileSync(
+      resolve(process.cwd(), "supabase/migrations/20270101141849_restrict_security_definer_function_execution.sql"),
+      "utf8",
+    );
+
+    expect(migration).toMatch(/revoke execute on function %s from public, anon, authenticated/i);
+    expect(migration).toMatch(/grant execute on function %s to service_role/i);
+    expect(migration).toMatch(/grant execute on function public\.get_workspace_invitation\(text\) to anon/i);
+    expect(migration).toMatch(/revoke execute on function public\.is_email_registered\(text\) from public, anon, authenticated/i);
+    expect(migration).toContain("p_user_id is null or p_user_id = auth.uid()");
+    expect(migration).toContain("select public.is_business_member(p_business_id)");
+    expect(migration).not.toContain("grant execute on function public.has_workspace_operational_access(uuid) to authenticated");
+    expect(migration).toContain("alter function public.set_updated_at() set search_path = pg_catalog, public");
+    expect(migration).toContain("alter function public.touch_workspace_invitation_updated_at() set search_path = pg_catalog, public");
+    expect(migration).toMatch(/alter default privileges for role postgres\s+revoke execute on functions from public/i);
+    expect(migration).toMatch(/alter default privileges for role postgres in schema public\s+revoke execute on functions from anon, authenticated/i);
+  });
+
   it("bounds signed signup-alert nonce and signature fields", () => {
     const source = getFunctionSource("signup-alert");
     expect(source).toMatch(/nonce\.length > 128/);

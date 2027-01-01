@@ -2,7 +2,7 @@
 
 Tracking checklist for the current Moniger app security review using OWASP-style priorities. This is focused on the concrete findings from the app scan on 2026-05-21.
 
-Current branch at review time: `fix/security-remediation-2026-10-02`
+Current branch at review time: `codex/secure-definer-rpc-acls`
 
 ## Status key
 
@@ -93,9 +93,33 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
 
 ---
 
+### 6) Restrict SECURITY DEFINER database functions
+
+- [x] Inventory the linked project's SECURITY DEFINER functions and current execute grants.
+- [x] Revoke inherited `PUBLIC` and direct `anon`/`authenticated` execution from all SECURITY DEFINER functions, then grant back only the signed-in workspace/RLS functions that the app actually calls.
+- [x] Keep settlement, payout reservation, audit-write, rate-limit, and trigger helpers restricted to the trusted server role or database trigger execution.
+- [x] Move registration email availability behind the rate-limited `auth-email` Edge Function so the browser no longer calls the Auth-user lookup RPC directly.
+- [x] Restrict `is_admin_user` to the current signed-in user and require workspace membership inside the paid-feature access helper.
+- [x] Pin the two mutable trigger-function search paths and revoke the default `PUBLIC` execute grant for future functions created by the migration owner.
+- [ ] Apply migrations `20270101112059` and `20270101141849` to the linked project and verify each role's execute privileges from Postgres.
+- [ ] Re-run the database security advisor and document the remaining intentional invitation-token preview warning.
+- Invitation preview remains available to `anon` because the request must possess a high-entropy invitation token. No workspace write or invitation acceptance is allowed without a signed-in user whose email matches the invitation.
+- **Risk**
+  - A callable SECURITY DEFINER function can bypass RLS. Public or broad execution grants can expose cross-workspace data or permit financial state changes.
+- **Test**
+  - Confirm anonymous direct RPC calls to financial settlement, payout reservation, team, session, MFA, and admin functions are denied.
+  - Confirm authenticated users can call only explicitly allowed workspace functions, and arbitrary workspace IDs do not reveal paid entitlements.
+  - Confirm service-role Edge Function settlement and payout RPC calls continue to work and database triggers still fire.
+  - Confirm registration email availability retains its current UX through `auth-email` and returns `429` when its email or IP limit is exceeded.
+
+## Supabase Auth settings still requiring hosted review
+
+- [ ] Review the email OTP length in Supabase Auth. The linked project currently warns that email OTPs are shorter than the recommended eight digits. The signup UI currently expects six digits, so change the hosted setting and client validator together after verifying the exact provider behavior.
+- [ ] Enable leaked-password protection if the project plan supports it. Supabase documents this setting as available on Pro and above. Do not mark the setting complete based on repository changes alone.
+
 ## Good Signals Already Seen
 
-### 6) Keep admin workspace verification read-only and auditable
+### 7) Keep admin workspace verification read-only and auditable
 
 - [x] Require a `super_admin` role in the server-side `admin-console` handler for session start, snapshot reads, and session end.
 - [x] Enforce the admin MFA assurance level on the server for support-session requests when a verified factor is enrolled; preserve the existing active recovery-session exception.
@@ -117,7 +141,7 @@ Current branch at review time: `fix/security-remediation-2026-10-02`
   - Confirm the actual support tab exposes no edit, payment, payout, email, or private-file actions, and direct database writes fail.
   - Confirm start and end records contain the admin, target user, business, reason, and session ID.
 
-### 7) Keep and verify current positive controls
+### 8) Keep and verify current positive controls
 
 - [x] Login `next` redirect is normalized to internal paths only.
 - [x] Paystack webhook signature verification exists.
