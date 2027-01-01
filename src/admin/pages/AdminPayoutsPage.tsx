@@ -70,7 +70,7 @@ const AdminPayoutsPage = () => {
   const [deletingPayoutId, setDeletingPayoutId] = useState<string | null>(null);
   const [selectedPayoutIds, setSelectedPayoutIds] = useState<Set<string>>(new Set());
 
-  const rows = payoutsQuery.data?.rows ?? [];
+  const rows = useMemo(() => payoutsQuery.data?.rows ?? [], [payoutsQuery.data?.rows]);
   const safePageSize = useMemo(() => {
     const configured = Number(settingsQuery.data?.platformConfig?.find((item) => item.key === "admin_page_size")?.value ?? 25);
     if (!Number.isFinite(configured) || configured < 1) {

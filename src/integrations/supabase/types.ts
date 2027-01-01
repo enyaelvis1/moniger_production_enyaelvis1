@@ -14,6 +14,27 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_users: {
+        Row: {
+          created_at: string
+          id: string
+          role: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       account_session_inventory: {
         Row: {
           aal: string | null
@@ -614,6 +635,95 @@ export type Database = {
           website?: string | null
         }
         Relationships: []
+      }
+      business_subscriptions: {
+        Row: {
+          amount: number
+          billing_cycle: string
+          business_id: string
+          cancel_at_period_end: boolean
+          cancelled_at: string | null
+          currency: string
+          expired_at: string | null
+          last_payment_reference: string | null
+          next_renewal_at: string | null
+          notes: string | null
+          plan: string
+          provider: string
+          provider_customer_id: string | null
+          provider_email_token: string | null
+          provider_mode: string | null
+          provider_plan_code: string | null
+          provider_subscription_id: string | null
+          started_at: string
+          status: string
+          trial_ends_at: string | null
+          trial_started_at: string | null
+          trial_used_at: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          amount?: number
+          billing_cycle?: string
+          business_id: string
+          cancel_at_period_end?: boolean
+          cancelled_at?: string | null
+          currency?: string
+          expired_at?: string | null
+          last_payment_reference?: string | null
+          next_renewal_at?: string | null
+          notes?: string | null
+          plan?: string
+          provider?: string
+          provider_customer_id?: string | null
+          provider_email_token?: string | null
+          provider_mode?: string | null
+          provider_plan_code?: string | null
+          provider_subscription_id?: string | null
+          started_at?: string
+          status?: string
+          trial_ends_at?: string | null
+          trial_started_at?: string | null
+          trial_used_at?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          amount?: number
+          billing_cycle?: string
+          business_id?: string
+          cancel_at_period_end?: boolean
+          cancelled_at?: string | null
+          currency?: string
+          expired_at?: string | null
+          last_payment_reference?: string | null
+          next_renewal_at?: string | null
+          notes?: string | null
+          plan?: string
+          provider?: string
+          provider_customer_id?: string | null
+          provider_email_token?: string | null
+          provider_mode?: string | null
+          provider_plan_code?: string | null
+          provider_subscription_id?: string | null
+          started_at?: string
+          status?: string
+          trial_ends_at?: string | null
+          trial_started_at?: string | null
+          trial_used_at?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_subscriptions_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: true
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       customers: {
         Row: {

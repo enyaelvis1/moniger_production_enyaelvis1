@@ -1,6 +1,6 @@
 # Phase 4 Performance Checklist - moniger.net
 
-Last reviewed: 2026-04-14
+Last reviewed: 2027-01-01
 Source of truth: current repo state against the Phase 4 goals in `tracking/REMAINING_IMPLEMENTATION_PHASES.md`
 
 ## How to read this
@@ -28,11 +28,14 @@ Source of truth: current repo state against the Phase 4 goals in `tracking/REMAI
 
 Phase 4 is considered complete.
 
-The current production-build workflow now satisfies the agreed threshold for the public route:
+The latest local production-build Lighthouse run (2027-01-01) satisfies the agreed threshold for the public route:
 
-- Performance: `82`
-- Accessibility: `93`
-- Best Practices: `96`
+- Performance: `94`
+- Accessibility: `96`
+- Best Practices: `100`
+- Largest Contentful Paint: `1.8s`
+- Total Blocking Time: `220ms`
+- Cumulative Layout Shift: `0`
 
 The build also completes without the old large chunk warning output, and the public landing route no longer pulls charting code just to resolve shared class utilities.
 
@@ -83,5 +86,16 @@ The build also completes without the old large chunk warning output, and the pub
   - Accessibility: `93`
   - Best Practices: `96`
   - Notable changes: moved shared class and style helpers into a dedicated `style-vendor` chunk so the landing route no longer loads charting code indirectly, and removed the eager `framer-motion` dependency from the footer so the public route avoids the motion vendor on first load
+
+- Latest production-build retest:
+  - Date: `2027-01-01`
+  - Target route: `/`
+  - Performance: `94`
+  - Accessibility: `96`
+  - Best Practices: `100`
+  - Largest Contentful Paint: `1.8s`
+  - Total Blocking Time: `220ms`
+  - Cumulative Layout Shift: `0`
+  - This is a local Lighthouse lab result. Mid-range device and production network field measurements remain open.
 
 This means the workflow is now operational, the public route is materially lighter than the original baseline, and the Phase 4 target is now met.

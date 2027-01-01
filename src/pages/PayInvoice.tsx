@@ -8,6 +8,7 @@ import {
   initializeInvoicePayment,
   type PublicInvoicePaymentDetails,
 } from "@/lib/paystack-payments";
+import { getPaystackCheckoutUrl } from "@/lib/paystack-checkout-url";
 
 const formatCurrencyAmount = (amount: number, currency: string) => {
   try {
@@ -115,7 +116,7 @@ const PayInvoicePage = () => {
         paymentToken,
       });
 
-      window.location.assign(response.authorizationUrl);
+      window.location.assign(getPaystackCheckoutUrl(response.authorizationUrl));
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "We could not start the payment right now.");
       setIsSubmitting(false);
@@ -144,15 +145,19 @@ const PayInvoicePage = () => {
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="rounded-3xl border border-[#D8DDF0] bg-white px-5 py-4 shadow-sm">
               <p className="text-xs uppercase tracking-[0.16em] text-[#677391]">Invoice</p>
-              <p className="mt-2 text-lg font-semibold">{invoice?.invoiceNumber ?? "Loading..."}</p>
+              <p className="mt-2 text-lg font-semibold">
+                {isLoading ? "Loading..." : invoice?.invoiceNumber ?? "Unavailable"}
+              </p>
             </div>
             <div className="rounded-3xl border border-[#D8DDF0] bg-white px-5 py-4 shadow-sm">
               <p className="text-xs uppercase tracking-[0.16em] text-[#677391]">Due</p>
-              <p className="mt-2 text-lg font-semibold">{formatDateLabel(invoice?.dueDate ?? null)}</p>
+              <p className="mt-2 text-lg font-semibold">
+                {isLoading ? "Loading..." : invoice ? formatDateLabel(invoice.dueDate) : "Unavailable"}
+              </p>
             </div>
             <div className="rounded-3xl border border-[#D8DDF0] bg-white px-5 py-4 shadow-sm">
               <p className="text-xs uppercase tracking-[0.16em] text-[#677391]">Balance Due</p>
-              <p className="mt-2 text-lg font-semibold">{amountLabel}</p>
+              <p className="mt-2 text-lg font-semibold">{isLoading ? "Loading..." : invoice ? amountLabel : "Unavailable"}</p>
             </div>
           </div>
 
@@ -163,7 +168,10 @@ const PayInvoicePage = () => {
                 Loading invoice...
               </div>
             ) : errorMessage ? (
-              <div className="rounded-2xl border border-[#F8C9C9] bg-[#FEF2F2] px-4 py-4 text-sm text-[#B42318]">
+              <div
+                role="alert"
+                className="rounded-2xl border border-[#F8C9C9] bg-[#FEF2F2] px-4 py-4 text-sm text-[#B42318]"
+              >
                 {errorMessage}
               </div>
             ) : invoice ? (

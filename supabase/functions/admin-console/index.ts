@@ -1,9 +1,13 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { isHighImpactAdminAction } from "../_shared/admin-action-risk.ts";
 import { buildPasswordResetEmail } from "../_shared/auth-reset-email.ts";
+import { areActivePaystackPlanSubscriptionsConsistent, getEligibleMonthlyRecurringRevenue, isEligiblePaystackSubscriptionForBilling } from "../_shared/admin-subscription-billing.ts";
 import { buildGlobalDataDeletionBulkConfirmation, canManageGlobalDataDeletion, globalDataDeletionConfirmation, selectNonSuperAdminUserIds } from "../_shared/global-data-deletion-policy.ts";
 import { buildBulkTestDataConfirmation, canManageTestData, isMarkedTestData, isSafeToDeletePayment, isSafeToDeletePayout, validateTestDataDeletionBatch } from "../_shared/test-data-policy.ts";
+
+type AdminSupabaseClient = SupabaseClient<Database>;
 
 type AdminConsoleAction =
   | "overview"
@@ -98,6 +102,11 @@ const asNullableNumber = (value: unknown) => {
   return null;
 };
 const asRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
+const asJson = (value: unknown) => {
+  const serialized = JSON.stringify(value);
+  return serialized === undefined ? null : JSON.parse(serialized) as import("../_shared/database.types.ts").Json;
+};
+const firstRelatedRecord = (value: unknown) => Array.isArray(value) ? value[0] : value;
 const readJwtClaims = (authorization: string) => {
   try {
     const token = authorization.replace(/^Bearer\s+/i, "").trim();
@@ -373,7 +382,7 @@ const buildPaymentReconciliationSummary = ({
 };
 
 const loadLinkedPaymentContext = async (
-  adminClient: ReturnType<typeof createClient>,
+  adminClient: AdminSupabaseClient,
   payments: Array<Record<string, unknown>>,
 ) => {
   const invoiceIds = Array.from(
@@ -455,9 +464,9 @@ const buildAdminPayoutRow = ({
   businessNameById: Map<string, string>;
   payout: Record<string, unknown>;
 }) => {
-  const bill = Array.isArray((payout as Record<string, unknown>).bill) ? (payout as Record<string, unknown>).bill[0] : (payout as Record<string, unknown>).bill;
-  const vendor = Array.isArray((payout as Record<string, unknown>).vendor) ? (payout as Record<string, unknown>).vendor[0] : (payout as Record<string, unknown>).vendor;
-  const bank = Array.isArray((payout as Record<string, unknown>).bank) ? (payout as Record<string, unknown>).bank[0] : (payout as Record<string, unknown>).bank;
+  const bill = firstRelatedRecord((payout as Record<string, unknown>).bill);
+  const vendor = firstRelatedRecord((payout as Record<string, unknown>).vendor);
+  const bank = firstRelatedRecord((payout as Record<string, unknown>).bank);
 
   return {
     amount: asNumber((payout as Record<string, unknown>).amount),
@@ -572,7 +581,7 @@ const sendPasswordResetEmail = async ({
   email,
   request,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: AdminSupabaseClient;
   email: string;
   request: Request;
 }) => {
@@ -628,7 +637,7 @@ const sendPasswordResetEmail = async ({
   };
 };
 
-const listAllAuthUsers = async (adminClient: ReturnType<typeof createClient>) => {
+const listAllAuthUsers = async (adminClient: AdminSupabaseClient) => {
   const users: AuthUserRecord[] = [];
   let page = 1;
   const perPage = 200;
@@ -679,7 +688,7 @@ type GlobalDataDeletionPlan = {
 };
 
 const buildGlobalDataDeletionPlan = async (
-  adminClient: ReturnType<typeof createClient>,
+  adminClient: AdminSupabaseClient,
 ): Promise<GlobalDataDeletionPlan> => {
   const [authUsers, adminUsersResponse, businessesResponse] = await Promise.all([
     listAllAuthUsers(adminClient),
@@ -731,7 +740,7 @@ const buildGlobalDataDeletionPlan = async (
 };
 
 const removeBillAttachmentFiles = async (
-  adminClient: ReturnType<typeof createClient>,
+  adminClient: AdminSupabaseClient,
   businessIds: string[],
 ) => {
   if (businessIds.length === 0) return;
@@ -752,7 +761,7 @@ const removeBillAttachmentFiles = async (
   }
 };
 
-const getActorAuditBusinessId = async (adminClient: ReturnType<typeof createClient>, actorUserId: string) => {
+const getActorAuditBusinessId = async (adminClient: AdminSupabaseClient, actorUserId: string) => {
   const { data: directBusiness } = await adminClient
     .from("businesses")
     .select("id")
@@ -800,7 +809,7 @@ const insertAdminAuditLog = async ({
 }: {
   action: string;
   actorUserId: string;
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: AdminSupabaseClient;
   businessId: string | null;
   detail?: Record<string, unknown>;
   entityId?: string | null;
@@ -827,7 +836,7 @@ const insertAdminAuditLog = async ({
   });
 };
 
-type WorkspaceSupportAdminClient = SupabaseClient;
+type WorkspaceSupportAdminClient = MonigerSupabaseClient;
 
 const createAdminWorkspaceSupportAccessToken = async ({
   adminClient,
@@ -874,7 +883,7 @@ const createAdminWorkspaceSupportAccessToken = async ({
     const tokenHash = asString(linkResponse.data.properties?.hashed_token);
     if (!tokenHash) throw new Error("Supabase did not return a one-time workspace sign-in token.");
 
-    const targetAuthClient = createClient(supabaseUrl, anonKey, {
+    const targetAuthClient = createClient<Database>(supabaseUrl, anonKey, {
       auth: {
         autoRefreshToken: false,
         persistSession: false,
@@ -965,45 +974,21 @@ const getDefaultSubscriptionConfig = (plan: "business" | "growth" | "starter") =
 const normalizeSubscriptionStatus = (
   value: string,
 ): "active" | "cancelled" | "expired" | "past_due" | "paused" | "trial" => {
-  if (value === "trial" || value === "past_due" || value === "paused" || value === "cancelled" || value === "expired") {
+  if (value === "active" || value === "trial" || value === "past_due" || value === "paused" || value === "cancelled" || value === "expired") {
     return value;
   }
 
-  return "active";
+  return "paused";
 };
 
 const normalizeBillingCycle = (
   value: string,
 ): "annual" | "free" | "manual" | "monthly" => {
-  if (value === "annual" || value === "free" || value === "manual") {
+  if (value === "annual" || value === "free" || value === "manual" || value === "monthly") {
     return value;
   }
 
-  return "monthly";
-};
-
-const getMonthlyRecurringValue = ({
-  amount,
-  billingCycle,
-  status,
-}: {
-  amount: number;
-  billingCycle: "annual" | "free" | "manual" | "monthly";
-  status: "active" | "cancelled" | "expired" | "past_due" | "paused" | "trial";
-}) => {
-  if (status === "cancelled" || billingCycle === "free") {
-    return 0;
-  }
-
-  if (billingCycle === "annual") {
-    return amount / 12;
-  }
-
-  if (billingCycle === "manual") {
-    return 0;
-  }
-
-  return amount;
+  return "manual";
 };
 
 const groupLatestHealthChecks = (rows: Array<Record<string, unknown>>) => {
@@ -1026,7 +1011,7 @@ const groupLatestHealthChecks = (rows: Array<Record<string, unknown>>) => {
   }));
 };
 
-const buildSubscriptionRows = async (adminClient: ReturnType<typeof createClient>) => {
+const buildSubscriptionRows = async (adminClient: AdminSupabaseClient) => {
   const [businessRows, subscriptionsResponse] = await Promise.all([
     buildBusinessRows(adminClient),
     adminClient.from("business_subscriptions").select("*"),
@@ -1051,6 +1036,7 @@ const buildSubscriptionRows = async (adminClient: ReturnType<typeof createClient
     const amount = subscription?.amount === null || typeof subscription?.amount === "undefined"
       ? defaults.amount
       : asNumber(subscription.amount);
+    const subscriptionProviderMode = asString(asRecord(subscription).provider_mode);
 
     return {
       amount,
@@ -1067,6 +1053,9 @@ const buildSubscriptionRows = async (adminClient: ReturnType<typeof createClient
       plan,
       provider: asString(subscription?.provider) || "manual",
       providerCustomerId: asNullableString(subscription?.provider_customer_id),
+      providerMode: subscriptionProviderMode === "live" || subscriptionProviderMode === "test"
+        ? subscriptionProviderMode as "live" | "test"
+        : null,
       providerPlanCode: asNullableString(subscription?.provider_plan_code),
       providerSubscriptionId: asNullableString(subscription?.provider_subscription_id),
       startedAt: asString(subscription?.started_at) || business.createdAt,
@@ -1104,7 +1093,7 @@ const pingService = async ({
   check,
   service,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: AdminSupabaseClient;
   check: () => Promise<void>;
   service: string;
 }) => {
@@ -1144,7 +1133,7 @@ const pingService = async ({
 };
 
 const resolveAuthUserById = async (
-  adminClient: ReturnType<typeof createClient>,
+  adminClient: AdminSupabaseClient,
   userId: string,
 ) => {
   const response = await adminClient.auth.admin.getUserById(userId);
@@ -1165,7 +1154,7 @@ const recordAnnouncementNotifications = async ({
   adminClient,
   announcement,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: AdminSupabaseClient;
   announcement: {
     body: string;
     id: string;
@@ -1233,7 +1222,7 @@ const recordAnnouncementNotifications = async ({
       link: "/dashboard",
       recipient_user_id: row.user_id,
       title: announcement.title,
-      type: "system",
+      type: "system" as const,
     }));
 
   if (rows.length === 0) {
@@ -1243,7 +1232,7 @@ const recordAnnouncementNotifications = async ({
   await adminClient.from("notifications").insert(rows);
 };
 
-const buildBusinessRows = async (adminClient: ReturnType<typeof createClient>) => {
+const buildBusinessRows = async (adminClient: AdminSupabaseClient) => {
   const [
     businessesResponse,
     overridesResponse,
@@ -1308,7 +1297,7 @@ const buildBusinessRows = async (adminClient: ReturnType<typeof createClient>) =
   });
 };
 
-const buildUserRows = async (adminClient: ReturnType<typeof createClient>, search = "") => {
+const buildUserRows = async (adminClient: AdminSupabaseClient, search = "") => {
   const [userOverridesResponse, businessMembersResponse, businessesResponse, authUsers] = await Promise.all([
     adminClient.from("user_admin_overrides").select("user_id, status"),
     adminClient.from("business_members").select("user_id, role, business_id, status"),
@@ -1376,7 +1365,7 @@ const buildUserRows = async (adminClient: ReturnType<typeof createClient>, searc
   });
 };
 
-const buildVendorRows = async (adminClient: ReturnType<typeof createClient>) => {
+const buildVendorRows = async (adminClient: AdminSupabaseClient) => {
   const [vendorsResponse, businessesResponse, banksResponse, billsResponse] = await Promise.all([
     adminClient.from("vendors").select("id, business_id, business_name, contact_name, email, phone, account_name, account_number, bank_name, bank_id, created_at, is_test_data").order("created_at", { ascending: false }),
     adminClient.from("businesses").select("id, name"),
@@ -1428,7 +1417,7 @@ const buildVendorRows = async (adminClient: ReturnType<typeof createClient>) => 
   });
 };
 
-const getOwnedBusinessNames = async (adminClient: ReturnType<typeof createClient>, userId: string) => {
+const getOwnedBusinessNames = async (adminClient: AdminSupabaseClient, userId: string) => {
   const response = await adminClient
     .from("businesses")
     .select("name")
@@ -1442,7 +1431,7 @@ const getOwnedBusinessNames = async (adminClient: ReturnType<typeof createClient
   return (response.data ?? []).map((row) => asString(row.name)).filter(Boolean);
 };
 
-const buildOverview = async (adminClient: ReturnType<typeof createClient>) => {
+const buildOverview = async (adminClient: AdminSupabaseClient) => {
   const [businessRows, subscriptionRows, invoicesResponse, paymentsResponse, healthChecksResponse, webhookEventsResponse, authUsers] = await Promise.all([
     buildBusinessRows(adminClient),
     buildSubscriptionRows(adminClient),
@@ -1517,11 +1506,7 @@ const buildOverview = async (adminClient: ReturnType<typeof createClient>) => {
   const completedPayments = (paymentsResponse.data ?? []).filter((payment) => asString(payment.status) === "completed");
   const completedPaymentsAmount = completedPayments.reduce((sum, payment) => sum + asNumber(payment.amount), 0);
   const platformRevenueThisMonth = subscriptionRows.reduce(
-    (sum, row) => sum + getMonthlyRecurringValue({
-      amount: row.amount,
-      billingCycle: row.billingCycle,
-      status: row.status,
-    }),
+    (sum, row) => sum + getEligibleMonthlyRecurringRevenue(row),
     0,
   );
   const paymentsConfirmedToday = completedPayments.filter((payment) => asString(payment.paid_on) === currentDate).length;
@@ -1575,7 +1560,7 @@ const sendBusinessNotice = async ({
   businessId,
   message,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: AdminSupabaseClient;
   businessId: string;
   message: string;
 }) => {
@@ -1597,7 +1582,7 @@ const sendBusinessNotice = async ({
       link: "/dashboard",
       recipient_user_id: member.user_id,
       title: `Notice from Moniger`,
-      type: "system",
+      type: "system" as const,
     })),
   );
 
@@ -1636,14 +1621,14 @@ Deno.serve(async (request) => {
     return json({ error: "Missing authorization header." }, 401);
   }
 
-  const requestClient = createClient(supabaseUrl, supabaseAnonKey, {
+  const requestClient = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     global: {
       headers: {
         Authorization: authHeader,
       },
     },
   });
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -2656,22 +2641,11 @@ Deno.serve(async (request) => {
             activeSubscriptions: filteredRows.filter((row) => row.status === "active" || row.status === "trial").length,
             annualizedRevenue: filteredRows.reduce(
               (sum, row) =>
-                sum + (
-                  getMonthlyRecurringValue({
-                    amount: row.amount,
-                    billingCycle: row.billingCycle,
-                    status: row.status,
-                  }) * 12
-                ),
+                sum + getEligibleMonthlyRecurringRevenue(row) * 12,
               0,
             ),
             monthlyRecurringRevenue: filteredRows.reduce(
-              (sum, row) =>
-                sum + getMonthlyRecurringValue({
-                  amount: row.amount,
-                  billingCycle: row.billingCycle,
-                  status: row.status,
-                }),
+              (sum, row) => sum + getEligibleMonthlyRecurringRevenue(row),
               0,
             ),
             renewalsDueSoon: filteredRows.filter((row) => {
@@ -2715,7 +2689,7 @@ Deno.serve(async (request) => {
 
         const currentResponse = await adminClient
           .from("business_subscriptions")
-          .select("business_id, plan, status, billing_cycle, amount, currency, provider, provider_plan_code, next_renewal_at")
+          .select("business_id, plan, status, billing_cycle, amount, currency, provider, provider_mode, provider_plan_code, provider_subscription_id, next_renewal_at")
           .eq("business_id", businessId)
           .maybeSingle();
         if (currentResponse.error) throw currentResponse.error;
@@ -2725,26 +2699,44 @@ Deno.serve(async (request) => {
         const plan = asString(current.plan);
         const cycle = normalizeBillingCycle(asString(current.billing_cycle));
         const providerPlanCode = asString(current.provider_plan_code).trim();
+        const providerSubscriptionId = asString(current.provider_subscription_id).trim();
         const currency = (asString(current.currency) || "NGN").toUpperCase();
-        if ((plan !== "growth" && plan !== "business") || (cycle !== "monthly" && cycle !== "annual")) {
+        if (!isEligiblePaystackSubscriptionForBilling({
+          amount: asNumber(current.amount),
+          billingCycle: asString(current.billing_cycle),
+          plan,
+          provider: asString(current.provider),
+          providerMode: asNullableString(current.provider_mode),
+          providerPlanCode,
+          providerSubscriptionId,
+          status: asString(current.status),
+        })) {
           return json({ error: "Only active Growth or Business monthly and annual Paystack subscriptions can be repriced." }, 409);
         }
-        if (asString(current.provider).toLowerCase() !== "paystack" || !providerPlanCode) {
+        if (!providerPlanCode) {
           return json({ error: "This workspace has no linked Paystack plan. Use the manual subscription editor for this record." }, 409);
         }
 
         const linkedResponse = await adminClient
           .from("business_subscriptions")
-          .select("business_id, plan, billing_cycle, amount, currency, status")
+          .select("business_id, plan, billing_cycle, amount, currency, status, provider, provider_mode, provider_subscription_id")
           .eq("provider_plan_code", providerPlanCode);
         if (linkedResponse.error) throw linkedResponse.error;
         const linkedRows = linkedResponse.data ?? [];
-        if (!linkedRows.length || linkedRows.some((row) =>
-          asString(row.plan) !== plan ||
-          normalizeBillingCycle(asString(row.billing_cycle)) !== cycle ||
-          (asString(row.currency) || "NGN").toUpperCase() !== currency
+        const activeLinkedRows = linkedRows.filter((row) => asString(row.status).toLowerCase() === "active");
+        if (!areActivePaystackPlanSubscriptionsConsistent(
+          linkedRows.map((row) => ({
+            billingCycle: asString(row.billing_cycle),
+            currency: asString(row.currency) || "NGN",
+            plan: asString(row.plan),
+            provider: asString(row.provider),
+            providerMode: asNullableString(row.provider_mode),
+            providerSubscriptionId: asNullableString(row.provider_subscription_id),
+            status: asString(row.status),
+          })),
+          { billingCycle: cycle, currency, plan },
         )) {
-          return json({ error: "Subscriptions linked to this Paystack plan do not share one plan, cycle, and currency. Reconcile the records before changing the provider plan." }, 409);
+          return json({ error: "Active subscriptions linked to this Paystack plan are incomplete or inconsistent. Reconcile their plan, cycle, currency, and provider subscription IDs before changing the provider plan." }, 409);
         }
 
         const catalogResponse = await adminClient.from("platform_config").select("value").eq("key", "billing_catalog").maybeSingle();
@@ -2786,8 +2778,8 @@ Deno.serve(async (request) => {
         const supportedProviderAmounts = new Set([expectedCurrentKobo, expectedCatalogKobo]);
         if (
           !supportedProviderAmounts.has(Math.round(providerAmount)) ||
-          linkedRows.some((row) => !supportedProviderAmounts.has(Math.round(asNumber(row.amount) * 100))) ||
-          (!providerAlreadyAtCatalogPrice && linkedRows.some((row) => Math.round(asNumber(row.amount) * 100) !== expectedCurrentKobo))
+          activeLinkedRows.some((row) => !supportedProviderAmounts.has(Math.round(asNumber(row.amount) * 100))) ||
+          (!providerAlreadyAtCatalogPrice && activeLinkedRows.some((row) => Math.round(asNumber(row.amount) * 100) !== expectedCurrentKobo))
         ) {
           return json({ error: "Paystack’s plan amount or interval does not match the Moniger subscription records. Reconcile the provider and local values before retrying." }, 409);
         }
@@ -2830,7 +2822,7 @@ Deno.serve(async (request) => {
           }
         }
 
-        const linkedBusinessIds = linkedRows.map((row) => asString(row.business_id));
+        const linkedBusinessIds = activeLinkedRows.map((row) => asString(row.business_id));
         const localUpdateResponse = await adminClient
           .from("business_subscriptions")
           .update({ amount: newAmount, updated_by: user.id })
@@ -2924,6 +2916,7 @@ Deno.serve(async (request) => {
           plan,
           provider: asString(payload.provider) || "manual",
           provider_customer_id: asNullableString(payload.providerCustomerId),
+          provider_mode: null,
           provider_subscription_id: asNullableString(payload.providerSubscriptionId),
           started_at: asNullableString(payload.startedAt) ?? new Date().toISOString(),
           status,
@@ -3351,16 +3344,16 @@ Deno.serve(async (request) => {
             source_status: reconciliation.sourceStatus,
             source_type: reconciliation.sourceType,
           },
-          synced_status: reconciliation.sourceStatus ?? paymentMetadata.synced_status ?? null,
+          synced_status: reconciliation.sourceStatus ?? (typeof paymentMetadata.synced_status === "string" ? paymentMetadata.synced_status : null),
         };
 
         const updateResponse = await adminClient
           .from("payments")
           .update({
             gateway_response: nextGatewayResponse,
-            metadata: nextMetadata,
-            paid_on: nextPaidOn,
-            status: nextStatus,
+            metadata: asJson(nextMetadata),
+            paid_on: nextPaidOn ?? undefined,
+            status: nextStatus as Database["public"]["Enums"]["payment_status"],
           })
           .eq("id", paymentId)
           .select("id, business_id, payment_reference, payment_type, amount, status, gateway_response, created_at, metadata, bill_id, invoice_id")
@@ -3561,11 +3554,6 @@ Deno.serve(async (request) => {
         });
         const invoiceIdsForCleanup = deletableInvoices.map((row) => asString(row.id)).filter(Boolean);
         const billIdsForCleanup = deletableBills.map((row) => asString(row.id)).filter(Boolean);
-        const paymentIdsForCleanup = [
-          ...invoicePaymentRows.filter((row) => invoiceIdsForCleanup.includes(asString(row.invoice_id))).map((row) => asString(row.id)),
-          ...billPaymentRows.filter((row) => billIdsForCleanup.includes(asString(row.bill_id))).map((row) => asString(row.id)),
-        ].filter(Boolean);
-        const payoutIdsForCleanup = billPayoutRows.filter((row) => billIdsForCleanup.includes(asString(row.bill_id))).map((row) => asString(row.id)).filter(Boolean);
         const customerIds = markedCustomers.map((row) => asString(row.id)).filter(Boolean);
         const vendorIds = markedVendors.map((row) => asString(row.id)).filter(Boolean);
         const customersWithInvoicesResponse = customerIds.length > 0 ? await adminClient.from("invoices").select("customer_id").in("customer_id", customerIds) : { data: [], error: null };
@@ -3587,7 +3575,6 @@ Deno.serve(async (request) => {
         const deletablePayoutRows = payoutRows.filter((row) => isSafeToDeletePayout(row.status));
         const blockedPayoutRows = payoutRows.filter((row) => !deletablePayoutRows.includes(row));
         const invoiceIds = Array.from(new Set(linkedReceivableRows.map((row) => asString(row.invoice_id)).filter(Boolean)));
-        const confirmationCount = paymentRows.length + linkedReceivableRows.length + deletablePayoutRows.length + invoiceIds.length;
         const paymentIds = [...new Set([
           ...paymentRows,
           ...linkedReceivableRows,
@@ -3974,7 +3961,7 @@ Deno.serve(async (request) => {
         const contentPayload = {
           body: asString(payload.body),
           category: asNullableString(payload.category),
-          changes,
+          changes: asJson(changes),
           content_type: contentType,
           excerpt: asNullableString(payload.excerpt),
           locale: "en",
@@ -4089,7 +4076,7 @@ Deno.serve(async (request) => {
           expires_at: asNullableString(payload.expiresAt),
           published_at: publishNow ? new Date().toISOString() : asNullableString(payload.publishedAt),
           target: asString(payload.target) || "all",
-          target_filters: asRecord(payload.targetFilters),
+          target_filters: asJson(asRecord(payload.targetFilters)),
           title: asString(payload.title),
           type: asString(payload.type) || "info",
         };
@@ -4278,9 +4265,9 @@ Deno.serve(async (request) => {
             summary: asString(row.summary),
           })),
           payouts: (payouts.data ?? []).map((row) => {
-            const bill = Array.isArray((row as Record<string, unknown>).bill) ? (row as Record<string, unknown>).bill[0] : (row as Record<string, unknown>).bill;
-            const vendor = Array.isArray((row as Record<string, unknown>).vendor) ? (row as Record<string, unknown>).vendor[0] : (row as Record<string, unknown>).vendor;
-            const bank = Array.isArray((row as Record<string, unknown>).bank) ? (row as Record<string, unknown>).bank[0] : (row as Record<string, unknown>).bank;
+            const bill = firstRelatedRecord((row as Record<string, unknown>).bill);
+            const vendor = firstRelatedRecord((row as Record<string, unknown>).vendor);
+            const bank = firstRelatedRecord((row as Record<string, unknown>).bank);
 
             return {
               amount: asNumber((row as Record<string, unknown>).amount),
@@ -4799,7 +4786,7 @@ Deno.serve(async (request) => {
         }
         await adminClient.from("platform_config").upsert({
           key: configKey,
-          value: asRecord(payload.value),
+          value: asJson(asRecord(payload.value)),
         }, {
           onConflict: "key",
         });

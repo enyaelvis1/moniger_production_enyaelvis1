@@ -29,6 +29,7 @@ import {
   type SubscriptionPlan,
 } from "@/lib/subscriptions";
 import { getRegistrationDestination } from "@/lib/subscription-registration";
+import { getPaystackCheckoutUrl } from "@/lib/paystack-checkout-url";
 import { privacyDocument, termsDocument } from "@/lib/legal-documents";
 import {
   initializeSignupSubscriptionCheckout,
@@ -671,7 +672,7 @@ const RegisterPage = () => {
               });
 
             if (checkoutResult.kind === "checkout") {
-              window.location.assign(checkoutResult.authorizationUrl);
+              window.location.assign(getPaystackCheckoutUrl(checkoutResult.authorizationUrl));
               return;
             }
 
@@ -1310,7 +1311,9 @@ const RegisterPage = () => {
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm leading-6 text-[#4A5675]">
-            {"introduction" in activeLegalDocument ? <p>{activeLegalDocument.introduction}</p> : null}
+            {"introduction" in activeLegalDocument && typeof activeLegalDocument.introduction === "string" ? (
+              <p>{activeLegalDocument.introduction}</p>
+            ) : null}
             {activeLegalDocument.sections.map((section) => (
               <section key={section.title}>
                 <h3 className="font-semibold text-[#15203B]">{section.title}</h3>

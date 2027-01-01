@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 
@@ -82,7 +83,7 @@ const getJwtPayload = (authorizationHeader: string | null) => {
   }
 };
 
-const getPrimaryBusinessId = async (adminClient: ReturnType<typeof createClient>, userId: string) => {
+const getPrimaryBusinessId = async (adminClient: MonigerSupabaseClient, userId: string) => {
   const { data } = await adminClient
     .from("business_members")
     .select("business_id")
@@ -119,14 +120,14 @@ Deno.serve(async (request) => {
     return json({ error: "Missing authorization header." }, 401);
   }
 
-  const requestClient = createClient(supabaseUrl, supabaseAnonKey, {
+  const requestClient = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     global: {
       headers: {
         Authorization: authHeader,
       },
     },
   });
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,

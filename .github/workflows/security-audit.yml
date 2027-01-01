@@ -23,3 +23,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --prod --audit-level=high
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.1.4
+      - run: pnpm check:edge-functions

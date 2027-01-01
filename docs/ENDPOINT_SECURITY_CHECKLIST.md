@@ -11,7 +11,9 @@ Use this inventory to review every Supabase Edge Function and its public HTTP su
 - `src/lib/edge-rate-limit.test.ts` exercises atomic limiter allow, deny, retry headers, fail-closed behavior, privacy hashing, streamed-body limits, JSON content types, JSON-record validation, and safe error logging. `src/lib/admin-action-risk.test.ts` covers every current admin action plus the unknown-action default.
 - The unit suite contains a table-driven route-contract case for each of the 17 configured Edge Functions, plus shared limiter, request-bound, and admin-action tests.
 - Runtime negative, concurrency, provider-retry, cross-user, and cross-workspace scenarios still require a local or disposable staging Supabase environment. No production abuse tests are permitted. These scenarios remain unchecked below until executed.
-- Migrations are applied to the linked Supabase database. All 17 configured Edge Functions are confirmed `ACTIVE`. The 10 functions changed for workspace support and admin repricing were deployed on 2026-12-28. Earlier safe unauthenticated `GET` probes covered the original 16 routes and returned `405` without `5xx`; the new support-session route still needs authenticated staging UAT. Cross-workspace, concurrency, and provider-retry runtime checks remain open.
+- The 2026-12-28 hosted review confirmed all 17 configured Edge Functions were `ACTIVE`, and the 10 functions changed for workspace support and admin repricing were deployed. Earlier safe unauthenticated `GET` probes covered the original 16 routes and returned `405` without `5xx`. This historical deployment evidence does not cover the current local candidate.
+- The 2027-01-01 local candidate tightens provider-action limits and adds subscription provider-mode persistence. Migration `20270101112059_add_subscription_provider_mode.sql` passed an isolated local schema replay, but the code and migration have not been deployed/applied to the linked project. Supabase management access returned HTTP 403 during the latest read-only secret check, so the deployed state needs authorized verification.
+- All 40 current Edge Function source files pass `deno lint`, and all 17 entrypoints pass `deno check` on Deno 2.1.4. `pnpm check:edge-functions` and the pinned security-audit CI step run both checks. Runtime authorization, abuse, concurrency, cross-workspace, and provider-retry tests remain open.
 
 ## Current function inventory
 
@@ -21,7 +23,7 @@ Use this inventory to review every Supabase Edge Function and its public HTTP su
 | `admin-console` | Signed-in platform admin, role checked for every action | Added 90/minute reads and 12/minute high-impact actions per admin/action | Anonymous, workspace user, support admin, super admin, repeated destructive request |
 | `auth-email` | Public password-reset request | Existing per-email and per-IP limits | Unknown email response parity, boundary counts, `429` and `Retry-After` |
 | `contact-message` | Public form | Replaced count-then-insert with atomic limit of 5/hour per source IP | Concurrent requests, forwarded-IP spoofing, oversized body, honeypot |
-| `paystack-payments` | Public invoice checkout plus signed-in operations | Added per-payment-token limits of 6/minute for initialization and 30/minute for other actions | Invalid token, replay, forged workspace ID, high request volume |
+| `paystack-payments` | Public invoice checkout plus signed-in operations | Local candidate: 6/minute initialization, 10/minute verification, 30/minute invoice details, per payment token/action | Invalid token, replay, forged workspace ID, high request volume |
 | `paystack-webhook` | Paystack signature only | Provider retry and duplicate-event controls | Bad signature, replay, duplicate event, malformed body, provider timeout |
 | `public-content` | Public read-only content | Added 60/minute per source IP and 8 KB declared body ceiling | Anonymous read, query bounds, unavailable content key |
 | `public-site-config` | Public read-only config | Added 120/minute per source IP and POST-only method guard | Anonymous read, ensure secrets and private config never appear |
@@ -31,9 +33,9 @@ Use this inventory to review every Supabase Edge Function and its public HTTP su
 | `workspace-email-delivery` | Signed-in authorized workspace member | Added 20/minute per-user delivery limit and 5/minute invite limit | Anonymous, cross-workspace ID, recipient abuse, payload bounds |
 | `workspace-payout-execution` | Signed-in authorized finance user or verified cron | Atomic per-user and workspace limits of 5/minute for payout initiation, 20/minute for other user actions, and 2/minute for cron | Unauthorized role, insufficient funds, duplicate idempotency key, concurrency |
 | `workspace-payout-routing` | Signed-in owner/admin of the selected workspace | Added 10/minute provider mutations and 60/minute reads per user/action | Anonymous, cross-workspace ID, unauthorized role, provider throttling |
-| `workspace-subscriptions` | Signed-in owner/admin, with explicitly limited public status actions | Added 30/minute per-IP/action and 5/minute checkout or 20/minute other actions per user | Anonymous self action, non-member workspace, reference guessing, repeated checkout |
+| `workspace-subscriptions` | Signed-in owner/admin, with explicitly limited public status actions | Local candidate: 30/minute per-IP/action, 5/minute checkout/cancel and 8/minute verify per user, 20/minute other user actions | Anonymous self action, non-member workspace, reference guessing, repeated checkout |
 | `workspace-support-session` | Super Admin with verified admin role; one active target and workspace | Added 30/minute per admin | Missing/invalid JWT, non-admin, inactive or expired session, session reuse, wrong workspace |
-| `workspace-wallet-funding` | Signed-in workspace owner/admin | Added 5/minute top-up initialization and 20/minute verification per user | Anonymous, non-finance role, cross-workspace ID, replay, duplicate top-up |
+| `workspace-wallet-funding` | Signed-in workspace owner/admin | Local candidate: 5/minute top-up initialization and 8/minute verification per user/action | Anonymous, non-finance role, cross-workspace ID, replay, duplicate top-up |
 
 This is an initial source inventory. Check `supabase/functions` for newly added or removed function directories before each review.
 
@@ -53,7 +55,7 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 - [x] Enforce streamed request-body byte limits before parsing on all 17 function routes. Additional field-length checks are in place for high-risk inputs, while complete per-field bounds review remains open.
 - [x] Wire atomic server-side rate limits with hashed IP or actor subjects and action/workspace scopes. The existing purpose-built limits remain on `auth-email` and `signup-alert`.
 - [x] Return HTTP `429` with `Retry-After` from the shared atomic limiter where disclosure is safe.
-- [ ] Apply provider-call and expensive-query limits separately from general request limits.
+- [x] Apply provider-call limits separately from general request limits for invoice checkout, subscription checkout/cancellation/verification, wallet funding verification, payout routing, email delivery, and payout execution. The latest limits are in the inventory above. Production deployment and runtime-throttle checks remain open.
 - [ ] Add idempotency or replay protection to money movement, email delivery, and state-changing callbacks.
 - [x] Replace raw exception logging in the reviewed Edge Functions with safe error metadata and add a regression test that rejects raw exception-message logging.
 
@@ -84,6 +86,7 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 
 - Source-level unit and contract coverage exists for all 17 function directories. The contract tests verify the expected control is wired into each route. They do not replace exercising the live request handler.
 - Runtime staging verification is outstanding, including concurrent over-limit requests, two-user isolation, two-workspace isolation, rejected requests causing no mutation, and provider/webhook retry recovery.
+- The local 2027-01-01 candidate adds stricter action-specific limits for payment verification, subscription cancellation/verification, and wallet-funding verification. These are not covered by the historical deployed-function statement above until the updated functions are deployed and retested.
 - The streamed-body bounds, JSON media-type guard, payout atomic limiter, safe error logging, and conservative admin action classification are deployed to Supabase Edge Functions. Authenticated, cross-workspace, concurrency, and provider-retry runtime checks remain open.
 - `auth-email`, `signup-alert`, and `workspace-payout-execution` retain their existing purpose-built controls. Paystack webhook retries remain governed by signature validation and event idempotency so legitimate provider bursts are not dropped by a generic limit.
 - Supabase gateway JWT configuration is disabled for many functions in `supabase/config.toml`. Functions that require user authentication must continue to verify the user in their own handler. A disabled gateway check by itself does not mean the route is unprotected.
@@ -96,3 +99,5 @@ This is an initial source inventory. Check `supabase/functions` for newly added 
 - [x] Added tests for every current `admin-console` read-only action classification and the fail-safe unknown-action default.
 - [x] Added regression coverage ensuring temporary support auth remains available through the browser handoff, uses an isolated per-tab Supabase auth channel, and is revoked when an ended or expired session is cleaned up.
 - [x] Verified the linked rate-limit and workspace-support migrations are applied and all 17 configured Edge Functions are `ACTIVE`. The 10 functions changed for workspace support and repricing were deployed on 2026-12-28. Earlier safe unauthenticated `GET` probes returned `405` without server errors on the original 16 routes. Authenticated staging, cross-workspace, concurrency, and provider-retry checks remain open.
+- [x] Updated local provider-action limits and added source-contract assertions for the per-action values. Runtime behavior for the local candidate remains pending deployment and staging verification.
+- [x] Linted all 40 Edge Function source files and type-checked all 17 entrypoints with Deno 2.1.4. `pnpm check:edge-functions` runs both checks in the security-audit workflow. This confirms source hygiene and compile compatibility only; it does not mark hosted endpoint security scenarios complete.

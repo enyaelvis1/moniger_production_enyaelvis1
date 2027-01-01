@@ -56,17 +56,16 @@ Agents must not misstate any of the following:
 - Platform admins manage Moniger fee-rule / split configuration.
 - This is **not** the same thing as outgoing vendor payouts.
 
-### 4. Outgoing payables are not yet real money movement
+### 4. Outgoing payables and provider settlement
 
 This is one of the most important repo truths:
 
-- `Bills -> Pay now` currently marks a bill as paid internally and creates a completed payable payment record.
-- `Schedule Payment` currently tracks a scheduled payable state internally.
-- There is **no workspace wallet yet**.
-- There is **no real outgoing vendor bank transfer engine yet**.
-- Do not describe outgoing bill payments as provider-executed disbursements unless that capability is actually built.
+- The repository contains a workspace wallet, payout reservation/ledger mutations, a `workspace-payout-execution` Edge Function, and a Paystack transfer request path for `Bills -> Pay now` and scheduled payouts.
+- A local wallet balance does not prove Paystack has enough transfer balance. The latest recorded Paystack attempt failed before a transfer was created because the provider transfer balance was insufficient.
+- A bill must only be described as paid after provider-confirmed success and payout/webhook settlement. A scheduled or reserved payout is not a completed disbursement.
+- Successful end-to-end outgoing transfer UAT and current production provider readiness remain unverified. Keep those release gates open until sanitized provider and database evidence is recorded.
 
-Use [docs/payouts/OUTGOING_PAYOUTS_IMPLEMENTATION_CHECKLIST.md](./docs/payouts/OUTGOING_PAYOUTS_IMPLEMENTATION_CHECKLIST.md) for the future real payout engine.
+Use [docs/payouts/OUTGOING_PAYOUTS_IMPLEMENTATION_CHECKLIST.md](./docs/payouts/OUTGOING_PAYOUTS_IMPLEMENTATION_CHECKLIST.md) for implementation and payout UAT status.
 
 ### 5. Live billing status
 
@@ -145,6 +144,7 @@ After every non-trivial implementation:
 ### Security / release-sensitive changes
 
 - `npm run verify:release:security`
+- `corepack pnpm check:edge-functions` (Deno lint plus Deno 2.1.4 type checks, matching current hosted runtime evidence)
 
 ### Payment route / hosted app checks
 
@@ -200,7 +200,7 @@ Use these terms carefully:
 - `public invoice payment`: a customer paying an invoice through Paystack
 - `marketplace routing`: routing incoming customer funds to a workspace payout destination with Moniger fee retention
 - `outgoing payout`: a real vendor/bill disbursement from workspace funds
-- `wallet`: not implemented yet for outgoing payouts
+- `workspace funding wallet`: implemented ledger and reservation balance used by outgoing payout requests. It is separate from Paystack's transfer balance and does not by itself confirm money reached a vendor.
 
 Do not mix these up in code comments, docs, UI copy, or status updates.
 

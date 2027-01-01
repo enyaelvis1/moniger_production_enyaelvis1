@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
+import { toJson } from "../_shared/json.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { recordFinanceAuditLog } from "../_shared/finance-audit.ts";
 import { notifyFinanceUsers } from "../_shared/finance-notifications.ts";
@@ -216,7 +218,7 @@ const getRetryDelayMinutes = (retryCount: number) => {
   return Math.min(60, 5 * 2 ** safeRetryCount);
 };
 
-const recordPayoutAuditLog = async ({
+const recordPayoutAuditLog = ({
   action,
   actorUserId = null,
   adminClient,
@@ -227,7 +229,7 @@ const recordPayoutAuditLog = async ({
 }: {
   action: string;
   actorUserId?: string | null;
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   detail?: Record<string, unknown>;
   entityId: string;
@@ -249,7 +251,7 @@ const loadManagedBusiness = async ({
   businessId,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   userId: string;
 }): Promise<BusinessContext | null> => {
@@ -309,7 +311,7 @@ const assertPayoutsNotFrozen = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
 }) => {
   const response = await adminClient
@@ -330,13 +332,19 @@ const assertPayoutsNotFrozen = async ({
 const needsPayoutApproval = (amount: number, threshold: number) =>
   Number.isFinite(amount) && Number.isFinite(threshold) && threshold > 0 && amount > threshold;
 
-const payoutStatusesThatCountTowardLimits = ["pending_approval", "reserved", "submitted", "processing", "completed"] as const;
+const payoutStatusesThatCountTowardLimits: Database["public"]["Enums"]["workspace_payout_status"][] = [
+  "pending",
+  "pending_approval",
+  "reserved",
+  "submitted",
+  "completed",
+];
 
 const loadPayoutLimitTotals = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
 }) => {
   const dailyWindowStart = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -347,13 +355,13 @@ const loadPayoutLimitTotals = async ({
       .from("workspace_payouts")
       .select("amount")
       .eq("business_id", businessId)
-      .in("status", payoutStatusesThatCountTowardLimits as unknown as string[])
+      .in("status", payoutStatusesThatCountTowardLimits)
       .gte("created_at", dailyWindowStart),
     adminClient
       .from("workspace_payouts")
       .select("amount")
       .eq("business_id", businessId)
-      .in("status", payoutStatusesThatCountTowardLimits as unknown as string[])
+      .in("status", payoutStatusesThatCountTowardLimits)
       .gte("created_at", weeklyWindowStart),
   ]);
 
@@ -379,7 +387,7 @@ const assertPayoutWithinLimits = async ({
   amount,
   business,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   amount: number;
   business: BusinessContext;
 }) => {
@@ -408,7 +416,7 @@ const loadBill = async ({
   billId,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   billId: string;
   businessId: string;
 }): Promise<BillRow | null> => {
@@ -431,7 +439,7 @@ const loadVendor = async ({
   businessId,
   vendorId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   vendorId: string;
 }): Promise<VendorRow | null> => {
@@ -453,7 +461,7 @@ const loadBank = async ({
   adminClient,
   bankId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   bankId: string;
 }): Promise<BankRow | null> => {
   const response = await adminClient
@@ -473,7 +481,7 @@ const loadWallet = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
 }): Promise<WalletRow | null> => {
   const response = await adminClient
@@ -494,7 +502,7 @@ const loadPayout = async ({
   payoutId,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   payoutId: string;
   businessId: string;
 }): Promise<PayoutRow | null> => {
@@ -518,7 +526,7 @@ const loadDuePayouts = async ({
   adminClient,
   limit,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   limit: number;
 }): Promise<PayoutRow[]> => {
   const response = await adminClient
@@ -552,10 +560,10 @@ const submitReservedPayout = async ({
   vendor,
   wallet,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   bank: BankRow;
   bill: BillRow;
-  business: BusinessContext;
+  business: Pick<BusinessContext, "defaultCurrency" | "id" | "name">;
   payout: PayoutRow;
   paystackSecretKey: string;
   source: "immediate" | "scheduled" | "approved";
@@ -647,7 +655,7 @@ const submitReservedPayout = async ({
     throw payoutUpdateError;
   }
 
-  if (source === "immediate" || source === "scheduled") {
+  if (source === "immediate" || source === "scheduled" || source === "approved") {
     try {
     await notifyFinanceUsers({
       adminClient,
@@ -708,8 +716,6 @@ const submitReservedPayout = async ({
 
 const getPaystackSecretKey = () => Deno.env.get("PAYSTACK_SECRET_KEY")?.trim() ?? "";
 
-const getAppBaseUrl = () => Deno.env.get("APP_BASE_URL")?.trim() ?? "";
-
 const handleRequestPayout = async ({
   adminClient,
   business,
@@ -718,7 +724,7 @@ const handleRequestPayout = async ({
   paystackSecretKey,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   bill: BillRow;
   business: BusinessContext;
   idempotencyKey?: string | null;
@@ -775,18 +781,18 @@ const handleRequestPayout = async ({
       p_created_by: userId,
       p_currency: bill.currency ?? business.defaultCurrency ?? "NGN",
       p_idempotency_key: payoutKey,
-      p_provider_metadata: {
+      p_provider_metadata: toJson({
         bill_id: bill.id,
         bill_number: bill.bill_number,
         vendor_id: vendor.id,
         vendor_name: vendor.business_name,
         bank_id: bank.id,
         bank_code: bank.bank_code,
-      },
+      }),
       p_vendor_bank_id: bank.id,
       p_vendor_id: vendor.id,
       p_wallet_id: wallet.id,
-    } as never);
+    });
 
     if (reserveResult.error) {
       throw reserveResult.error;
@@ -804,7 +810,7 @@ const handleRequestPayout = async ({
         .from("workspace_payouts")
         .update({
           approval_required_at: new Date().toISOString(),
-          provider_metadata: {
+          provider_metadata: toJson({
             approval_required_at: new Date().toISOString(),
             approval_threshold_amount: business.payoutApprovalThresholdAmount,
             bill_id: bill.id,
@@ -812,7 +818,7 @@ const handleRequestPayout = async ({
             business_id: business.id,
             payout_id: payoutReservationId,
             source: "immediate",
-          },
+          }),
           status: "pending_approval",
           updated_by: userId,
         })
@@ -851,7 +857,7 @@ const handleRequestPayout = async ({
         logSafeEdgeError("workspace-payout-execution approval notification failure", notificationError);
       }
 
-      return {
+      return json({
         amount: Number(bill.total_amount ?? 0) - Number(bill.amount_paid ?? 0),
         billId: bill.id,
         businessId: business.id,
@@ -859,10 +865,9 @@ const handleRequestPayout = async ({
         payoutStatus: "pending_approval",
         success: true as const,
         requiresApproval: true,
-      };
+      });
     }
 
-    const payoutReservation = reservedPayout;
     const payout = await loadPayout({
       adminClient,
       businessId: business.id,
@@ -933,14 +938,14 @@ const handleReleasePayout = async ({
   reason,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   payout: PayoutRow;
   reason?: string | null;
   userId: string;
 }) => {
   const { error } = await adminClient.rpc("release_workspace_payout_reservation", {
     p_business_id: payout.business_id,
-    p_failure_reason: reason ?? null,
+    p_failure_reason: reason?.trim() || "Payout reservation released.",
     p_payout_id: payout.id,
     p_updated_by: userId,
   });
@@ -975,14 +980,14 @@ const handleCancelScheduledPayout = async ({
   reason,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   payout: PayoutRow;
   reason?: string | null;
   userId: string;
 }) => {
   const { error } = await adminClient.rpc("cancel_workspace_payout_reservation", {
     p_business_id: payout.business_id,
-    p_failure_reason: reason ?? null,
+    p_failure_reason: reason?.trim() || "Scheduled payout cancelled.",
     p_payout_id: payout.id,
     p_updated_by: userId,
   });
@@ -1018,7 +1023,7 @@ const handleReschedulePayout = async ({
   scheduledFor,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   payout: PayoutRow;
   scheduledFor: string;
   userId: string;
@@ -1078,7 +1083,7 @@ const handleApprovePayout = async ({
   paystackSecretKey,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   business: BusinessContext;
   payout: PayoutRow;
   paystackSecretKey: string;
@@ -1190,7 +1195,7 @@ const handleSchedulePayout = async ({
   scheduledFor,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   bill: BillRow;
   business: BusinessContext;
   idempotencyKey?: string | null;
@@ -1239,7 +1244,7 @@ const handleSchedulePayout = async ({
     p_created_by: userId,
     p_currency: bill.currency ?? business.defaultCurrency ?? "NGN",
     p_idempotency_key: payoutKey,
-    p_provider_metadata: {
+    p_provider_metadata: toJson({
       bill_id: bill.id,
       bill_number: bill.bill_number,
       vendor_id: vendor.id,
@@ -1248,12 +1253,12 @@ const handleSchedulePayout = async ({
       bank_code: bank.bank_code,
       scheduled_for: scheduledFor,
       source: "workspace_bill_payout_schedule",
-    },
+    }),
     p_scheduled_for: scheduledFor,
     p_vendor_bank_id: bank.id,
     p_vendor_id: vendor.id,
     p_wallet_id: wallet.id,
-  } as never);
+  });
 
   if (scheduleResult.error) {
     throw scheduleResult.error;
@@ -1272,11 +1277,11 @@ const handleSchedulePayout = async ({
         .from("workspace_payouts")
         .update({
           approval_required_at: now,
-          provider_metadata: {
-            ...(payout.provider_metadata ?? {}),
+          provider_metadata: toJson({
+            ...(await loadPayout({ adminClient, businessId: business.id, payoutId: payout.payout_id }))?.provider_metadata,
             approval_required_at: now,
             approval_threshold_amount: business.payoutApprovalThresholdAmount,
-          },
+          }),
           status: "pending_approval",
           updated_by: userId,
         })
@@ -1391,10 +1396,10 @@ const handleProcessDuePayouts = async ({
   paystackSecretKey,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   limit: number;
   paystackSecretKey: string;
-  userId: string | null;
+  userId: string;
 }) => {
   if (!paystackSecretKey) {
     return json({ error: "Paystack is not configured yet. Add PAYSTACK_SECRET_KEY to your Supabase Edge Function secrets." }, 500);
@@ -1416,13 +1421,13 @@ const handleProcessDuePayouts = async ({
         last_attempt_at: new Date().toISOString(),
         next_retry_at: nextRetryAt,
         retry_count: retryCount,
-        provider_metadata: {
+        provider_metadata: toJson({
           retry_count: retryCount,
           retry_delay_minutes: retryDelayMinutes,
           retry_reason: failureReason,
           retry_scheduled_at: nextRetryAt,
           ...(payout.provider_metadata ?? {}),
-        },
+        }),
         updated_by: userId,
       })
       .eq("id", payout.id);
@@ -1780,10 +1785,10 @@ Deno.serve(async (request) => {
     return json({ error: "Supabase environment variables are not configured for payout execution." }, 500);
   }
 
-  const requestClient = createClient(supabaseUrl, anonKey, {
+  const requestClient = createClient<Database>(supabaseUrl, anonKey, {
     global: { headers: { Authorization: request.headers.get("Authorization") ?? "" } },
   });
-  const adminClient = createClient(supabaseUrl, serviceRoleKey);
+  const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey);
 
   let payload: PayoutRequest;
   try {

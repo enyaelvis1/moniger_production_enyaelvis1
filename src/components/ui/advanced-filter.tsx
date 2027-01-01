@@ -17,6 +17,8 @@ import {
   type AdvancedFilterDefinition,
   type AdvancedFilterState,
   type AdvancedFilterValue,
+  type DateRangeFilterValue,
+  type NumberRangeFilterValue,
 } from "@/lib/advanced-filters";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -521,11 +523,11 @@ export function AdvancedFilter({
                     <Label className="text-xs text-muted-foreground">{definition.fromLabel ?? "From"}</Label>
                     <Input
                       type="date"
-                      value={isDateRangeFilterValue(state[definition.id]) ? state[definition.id].from : ""}
+                      value={isDateRangeFilterValue(state[definition.id]) ? (state[definition.id] as DateRangeFilterValue).from : ""}
                       onChange={(event) =>
                         updateState(definition.id, {
                           from: event.target.value,
-                          to: isDateRangeFilterValue(state[definition.id]) ? state[definition.id].to : "",
+                          to: isDateRangeFilterValue(state[definition.id]) ? (state[definition.id] as DateRangeFilterValue).to : "",
                         })
                       }
                       className="rounded-lg"
@@ -535,10 +537,10 @@ export function AdvancedFilter({
                     <Label className="text-xs text-muted-foreground">{definition.toLabel ?? "To"}</Label>
                     <Input
                       type="date"
-                      value={isDateRangeFilterValue(state[definition.id]) ? state[definition.id].to : ""}
+                      value={isDateRangeFilterValue(state[definition.id]) ? (state[definition.id] as DateRangeFilterValue).to : ""}
                       onChange={(event) =>
                         updateState(definition.id, {
-                          from: isDateRangeFilterValue(state[definition.id]) ? state[definition.id].from : "",
+                          from: isDateRangeFilterValue(state[definition.id]) ? (state[definition.id] as DateRangeFilterValue).from : "",
                           to: event.target.value,
                         })
                       }
@@ -555,10 +557,10 @@ export function AdvancedFilter({
                     <Input
                       type="number"
                       step={definition.step ?? "0.01"}
-                      value={isNumberRangeFilterValue(state[definition.id]) ? state[definition.id].min : ""}
+                      value={isNumberRangeFilterValue(state[definition.id]) ? (state[definition.id] as NumberRangeFilterValue).min : ""}
                       onChange={(event) =>
                         updateState(definition.id, {
-                          max: isNumberRangeFilterValue(state[definition.id]) ? state[definition.id].max : "",
+                          max: isNumberRangeFilterValue(state[definition.id]) ? (state[definition.id] as NumberRangeFilterValue).max : "",
                           min: event.target.value,
                         })
                       }
@@ -571,11 +573,11 @@ export function AdvancedFilter({
                     <Input
                       type="number"
                       step={definition.step ?? "0.01"}
-                      value={isNumberRangeFilterValue(state[definition.id]) ? state[definition.id].max : ""}
+                      value={isNumberRangeFilterValue(state[definition.id]) ? (state[definition.id] as NumberRangeFilterValue).max : ""}
                       onChange={(event) =>
                         updateState(definition.id, {
                           max: event.target.value,
-                          min: isNumberRangeFilterValue(state[definition.id]) ? state[definition.id].min : "",
+                          min: isNumberRangeFilterValue(state[definition.id]) ? (state[definition.id] as NumberRangeFilterValue).min : "",
                         })
                       }
                       placeholder={definition.maxPlaceholder ?? "1000000"}

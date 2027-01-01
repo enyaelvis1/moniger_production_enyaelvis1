@@ -1,8 +1,9 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { MonigerSupabaseClient } from "./database.types.ts";
 
 export type ManagedSubscriptionBillingCycle = "annual" | "free" | "manual" | "monthly";
 export type ManagedSubscriptionPlan = "business" | "growth" | "starter";
 export type LocalSubscriptionStatus = "active" | "cancelled" | "expired" | "past_due" | "paused" | "trial";
+export type PaystackProviderMode = "live" | "test";
 
 export const buildSubscriptionPaymentFailureNotification = (plan: ManagedSubscriptionPlan) => ({
   body: `The ${plan} workspace subscription renewal could not be collected. Paid-plan features are paused until billing is updated.`,
@@ -37,6 +38,7 @@ type ExistingSubscriptionRow = {
   currency?: unknown;
   provider_customer_id?: unknown;
   provider_email_token?: unknown;
+  provider_mode?: unknown;
   provider_plan_code?: unknown;
   provider_subscription_id?: unknown;
   started_at?: unknown;
@@ -119,6 +121,11 @@ export const normalizeBillingCycle = (value: unknown): ManagedSubscriptionBillin
   }
 
   return "monthly";
+};
+
+export const normalizePaystackProviderMode = (value: unknown): PaystackProviderMode | null => {
+  const candidate = asString(value).toLowerCase();
+  return candidate === "live" || candidate === "test" ? candidate : null;
 };
 
 export const getDefaultSubscriptionConfig = (plan: ManagedSubscriptionPlan) =>
@@ -295,7 +302,7 @@ export const resolvePaystackPlanCatalogEntry = async ({
   paystackSecretKey,
   plan,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   amount: number;
   billingCycle: ManagedSubscriptionBillingCycle;
   currency: string;
@@ -626,15 +633,17 @@ export const syncBusinessSubscriptionFromPaystack = async ({
   checkoutSession,
   existingSubscription,
   plan,
+  providerMode,
   reference,
   subscription,
   updatedBy,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   checkoutSession?: CheckoutSessionRow | null;
   existingSubscription?: ExistingSubscriptionRow | null;
   plan: ManagedSubscriptionPlan;
+  providerMode?: PaystackProviderMode | null;
   reference?: string | null;
   subscription: PaystackSubscriptionRecord;
   updatedBy: string | null;
@@ -659,6 +668,7 @@ export const syncBusinessSubscriptionFromPaystack = async ({
     provider: "paystack",
     provider_customer_id: canonicalSummary.paystackCustomerId,
     provider_email_token: canonicalSummary.paystackEmailToken,
+    provider_mode: providerMode ?? normalizePaystackProviderMode(existingSubscription?.provider_mode),
     provider_plan_code: canonicalSummary.paystackPlanCode,
     provider_subscription_id: canonicalSummary.paystackSubscriptionId,
     started_at: canonicalSummary.startedAt,

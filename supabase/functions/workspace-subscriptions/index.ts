@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
+import { toJson } from "../_shared/json.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { verifyPaystackTransaction } from "../_shared/paystack.ts";
@@ -10,6 +12,7 @@ import {
   getResolvedAmount,
   initializePaystackSubscriptionCheckout,
   normalizeBillingCycle,
+  normalizePaystackProviderMode,
   normalizePlan,
   resolveCanonicalPaystackSubscription,
   resolvePaystackPlanCatalogEntry,
@@ -59,6 +62,7 @@ type ExistingSubscriptionRow = {
   provider: string | null;
   provider_customer_id: string | null;
   provider_email_token: string | null;
+  provider_mode: string | null;
   provider_plan_code: string | null;
   provider_subscription_id: string | null;
   started_at: string | null;
@@ -146,7 +150,14 @@ const isWorkspaceManagerRole = (value: unknown) => {
   return candidate === "owner" || candidate === "admin";
 };
 
-const isManagedPaystackSubscription = (subscription: ExistingSubscriptionRow | null | undefined) =>
+type ManagedPaystackSubscriptionRow = ExistingSubscriptionRow & {
+  provider: "paystack";
+  provider_subscription_id: string;
+};
+
+const isManagedPaystackSubscription = (
+  subscription: ExistingSubscriptionRow | null | undefined,
+): subscription is ManagedPaystackSubscriptionRow =>
   subscription?.provider === "paystack" &&
   Boolean(subscription.provider_subscription_id) &&
   subscription.status !== "cancelled" &&
@@ -179,7 +190,7 @@ const findManagedBusiness = async ({
   businessId,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string | null;
   userId: string;
 }): Promise<BusinessContext | null> => {
@@ -301,7 +312,7 @@ const findSignupBusiness = async ({
   adminClient,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   userId: string;
 }): Promise<BusinessContext | null> => {
   const response = await adminClient
@@ -337,7 +348,7 @@ const safeInsertAuditLog = async ({
   userId,
 }: {
   action: string;
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   detail: Record<string, unknown>;
   entityId: string;
@@ -349,7 +360,7 @@ const safeInsertAuditLog = async ({
       action,
       actor_user_id: userId,
       business_id: businessId,
-      detail,
+      detail: toJson(detail),
       entity_id: entityId,
       entity_type: "subscription",
       summary,
@@ -363,13 +374,13 @@ const loadExistingSubscription = async ({
   adminClient,
   businessId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
 }) => {
   const response = await adminClient
     .from("business_subscriptions")
     .select(
-      "amount, billing_cycle, cancel_at_period_end, cancelled_at, currency, last_payment_reference, next_renewal_at, plan, provider, provider_customer_id, provider_email_token, provider_plan_code, provider_subscription_id, started_at, status, trial_ends_at, trial_started_at, trial_used_at",
+      "amount, billing_cycle, cancel_at_period_end, cancelled_at, currency, last_payment_reference, next_renewal_at, plan, provider, provider_customer_id, provider_email_token, provider_mode, provider_plan_code, provider_subscription_id, started_at, status, trial_ends_at, trial_started_at, trial_used_at",
     )
     .eq("business_id", businessId)
     .maybeSingle<ExistingSubscriptionRow>();
@@ -381,7 +392,7 @@ const loadExistingSubscription = async ({
   return response.data;
 };
 
-const loadGrowthTrialDurationMs = async (adminClient: ReturnType<typeof createClient>) => {
+const loadGrowthTrialDurationMs = async (adminClient: MonigerSupabaseClient) => {
   const response = await adminClient
     .from("platform_config")
     .select("value")
@@ -414,7 +425,7 @@ const loadCheckoutSession = async ({
   businessId,
   reference,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   businessId: string;
   reference: string;
 }) => {
@@ -438,7 +449,7 @@ const loadCheckoutSessionByReference = async ({
   adminClient,
   reference,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   reference: string;
 }) => {
   const response = await adminClient
@@ -454,34 +465,6 @@ const loadCheckoutSessionByReference = async ({
   }
 
   return response.data;
-};
-
-const loadBusinessById = async ({
-  adminClient,
-  businessId,
-}: {
-  adminClient: ReturnType<typeof createClient>;
-  businessId: string;
-}): Promise<BusinessContext | null> => {
-  const response = await adminClient
-    .from("businesses")
-    .select("id, name, default_currency")
-    .eq("id", businessId)
-    .maybeSingle();
-
-  if (response.error) {
-    throw response.error;
-  }
-
-  if (!response.data) {
-    return null;
-  }
-
-  return {
-    defaultCurrency: asNullableString(response.data.default_currency),
-    id: asString(response.data.id),
-    name: asString(response.data.name),
-  };
 };
 
 const upsertCheckoutSession = async ({
@@ -503,7 +486,7 @@ const upsertCheckoutSession = async ({
   switchKind,
   userId,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   amount: number;
   billingCycle: ManagedSubscriptionBillingCycle;
   businessId: string;
@@ -561,7 +544,7 @@ const markCheckoutSession = async ({
   verificationError,
   verifiedAt,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   providerCustomerId?: string | null;
   providerSubscriptionId?: string | null;
   reference: string;
@@ -742,7 +725,7 @@ Deno.serve(async (request) => {
     return json({ error: "Supabase environment variables are not configured for workspace subscriptions." }, 500);
   }
 
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -853,7 +836,7 @@ Deno.serve(async (request) => {
       return json({ error: "Missing authorization header." }, 401);
     }
 
-    const requestClient = createClient(supabaseUrl, supabaseAnonKey, {
+    const requestClient = createClient<Database>(supabaseUrl, supabaseAnonKey, {
       global: {
         headers: {
           Authorization: authHeader,
@@ -881,7 +864,13 @@ Deno.serve(async (request) => {
     actorKey: user.id,
     adminClient,
     corsHeaders,
-    maxRequests: payload.action === "self.initialize-checkout" || payload.action === "public.initialize-signup-checkout" ? 5 : 20,
+    maxRequests: payload.action === "self.initialize-checkout" ||
+        payload.action === "public.initialize-signup-checkout" ||
+        payload.action === "self.cancel"
+      ? 5
+      : payload.action === "self.verify-checkout"
+        ? 8
+        : 20,
     request,
     scope: `workspace-subscriptions:user:${payload.action}`,
     windowSeconds: 60,
@@ -1011,6 +1000,10 @@ Deno.serve(async (request) => {
     }
 
     if (payload.action === "self.cancel") {
+      if (!existingSubscription) {
+        return json({ error: "This workspace does not have a subscription record to cancel." }, 404);
+      }
+
       if (!isManagedPaystackSubscription(existingSubscription)) {
         return json({ error: "This workspace does not have an active Paystack subscription to cancel." }, 409);
       }
@@ -1108,7 +1101,6 @@ Deno.serve(async (request) => {
       const isReplacingManagedPaystackSubscription = isManagedPaystackSubscription(existingSubscription);
 
       if (isReplacingManagedPaystackSubscription) {
-        const existingPlan = normalizePlan(existingSubscription?.plan);
         const existingBillingCycle = normalizeBillingCycle(existingSubscription?.billing_cycle);
 
         if (switchKind === "current") {
@@ -1334,6 +1326,7 @@ Deno.serve(async (request) => {
         checkoutSession,
         existingSubscription,
         plan: normalizePlan(checkoutSession.plan),
+        providerMode: normalizePaystackProviderMode(transaction.domain),
         reference,
         subscription: canonicalSubscription,
         updatedBy: user.id,

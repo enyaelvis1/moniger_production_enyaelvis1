@@ -4,7 +4,9 @@ import frMessages from "@/locales/fr.json";
 export type SupportedLanguage = "en" | "fr";
 export type SupportedLocale = "en-NG" | "en-US" | "fr-FR";
 
-type TranslationTree = Record<string, string | TranslationTree>;
+interface TranslationTree {
+  [key: string]: string | TranslationTree;
+}
 type TranslationParams = Record<string, string | number>;
 
 export type LocalizationPreferences = {

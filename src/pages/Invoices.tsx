@@ -345,7 +345,7 @@ const InvoicesPage = () => {
     if (!hasStarterLimits) return 0;
     const startOfMonth = format(new Date(), "yyyy-MM-01");
     return invoices.filter((invoice) => invoice.issueDate >= startOfMonth && invoice.status !== "cancelled").length;
-  }, [format, invoices, hasStarterLimits]);
+  }, [invoices, hasStarterLimits]);
   const starterInvoiceLimitReached = hasStarterLimits && starterInvoiceCount >= 10;
   const customerById = useMemo(() => new Map(customers.map((customer) => [customer.id, customer])), [customers]);
   const activeInvoice = useMemo(
@@ -2037,7 +2037,7 @@ const InvoicesPage = () => {
                       <div className="flex gap-3">
                         {formStep !== "details" ? (
                           <Button
-                            variant={formStep === "details" ? "default" : "outline"}
+                            variant="outline"
                             className="rounded-xl border-white/40 bg-transparent px-4 text-white hover:bg-white/10 hover:text-white disabled:border-white/15 disabled:bg-white/5 disabled:text-white/45"
                             onClick={() => goToInvoiceStep(formStep === "review" ? "items" : "details")}
                             disabled={isMutating}

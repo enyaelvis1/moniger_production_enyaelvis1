@@ -1,6 +1,6 @@
 # Client UAT Testing Guide
 
-Last updated: 2026-05-21
+Last updated: 2027-01-01
 
 ## Purpose
 
@@ -29,10 +29,10 @@ Recommended test order:
 
 ## Important Notes
 
-- Production is still using Paystack `TEST` mode, not live money mode yet.
-- Do not treat the current release as the final live billing cutover.
+- Production Paystack Live invoice processing and an active Live Growth subscription were observed on 2027-01-01. This does not complete the hosted Growth and Business checkout, renewal, or subscription-record verification.
+- Paystack Test mode still contains legacy subscriptions at NGN 29,000 and NGN 89,000. Confirm the selected dashboard mode before testing or acting on a subscription. See `docs/tracking/PRODUCTION_BILLING_RECONCILIATION_CHECKLIST.md`.
 - `Mark as Paid` for bills currently marks the bill paid immediately inside Moniger and creates the related payment record. It does **not** yet send an automated vendor bank transfer.
-- Real live-money Paystack verification will happen later, after Paystack approval and live-key switch.
+- Complete the remaining live subscription and receipt verification using the approved UAT procedure. Avoid creating an unintended recurring enrollment or making a charge solely for this checklist.
 
 ## 1. Authentication And Session Behavior
 
@@ -500,17 +500,19 @@ Expected result:
 - The confirmation email remains the activation step for the workspace dashboard.
 - It does not expose private workspace details such as business name or internal identifiers.
 
-### 5.3 Public payment confirmation route
+### 5.3 Public payment confirmation and invalid invoice-link states
 
 Test steps:
 
 1. Open a payment confirmation path such as `/pay/<token>/confirmed`.
 2. Repeat with a placeholder or invalid token if you do not have a real test invoice link.
+3. Open `/pay/<token>` with a fabricated token. Confirm the page stops showing loading placeholders and does not display a zero balance when invoice details cannot be loaded.
 
 Expected result:
 
 - The route loads correctly.
 - Invalid or placeholder references show a safe confirmation/error state instead of a broken route.
+- An invalid invoice payment link shows a clear alert, marks invoice/date/balance fields unavailable, and never offers a payment action.
 
 ### 5.4 Marketplace payout-routing admin controls
 
@@ -595,11 +597,11 @@ Expected result:
 
 Please do **not** use the following as final go-live checks yet:
 
-- true live-money Paystack invoice testing
-- true live-money Paystack subscription testing
+- confirmation that the live invoice receipt reaches the customer
+- complete hosted Live Growth and Business subscription checkout and renewal verification
 - automated vendor bank transfer behavior from the `Mark as Paid` bill action
 
-These remain pending because Paystack live approval and live-key cutover are still outstanding.
+The production domain and Paystack Live mode are already in use. These specific end-to-end checks remain pending. See the production billing reconciliation checklist for current provider and account-access findings.
 
 ## 7. Recommended Client Feedback Format
 
@@ -678,6 +680,16 @@ The current release is ready for structured client UAT around:
 4. For an active subscription whose stored amount differs from the catalog, open **Settings -> Profile -> Review subscription price** and confirm both amounts and the replacement behavior are explained.
 5. In a disposable/test workspace, complete the replacement checkout and confirm the subscription row uses the current catalog amount and the previous Paystack recurring subscription is disabled after verification. Cancel checkout once and confirm the existing subscription remains active.
 6. Sign in as the active Growth test user, refresh and re-login, and confirm Bills, Vendors, Reports, and Team are enabled.
+
+### Admin subscription reconciliation
+
+1. Use a staging or disposable admin account and open **Admin -> Subscriptions**. Do not use the production price-update action until Paystack Live plan alignment and provider permissions are confirmed.
+2. Confirm MRR and annualized revenue include eligible active Paystack Growth/Business subscriptions with a provider subscription ID. Annual amounts are divided by 12 for MRR.
+3. Confirm Starter rows with stale non-zero amounts, cancelled/expired/past-due/paused/trial rows, manual/free rows, and rows without a provider subscription ID do not add to MRR.
+4. Confirm **Update recurring price** is hidden for Starter rows, inactive rows, missing provider subscription/plan links, zero catalog prices, and rows already at the catalog amount.
+5. In a disposable provider-linked Growth or Business fixture whose amount differs from the catalog, confirm the action opens typed confirmation. Do not confirm a real Paystack plan change during display-only UAT.
+6. Confirm the server rejects direct repricing attempts for unlinked or inactive records and refuses to update a provider plan when active linked subscription records are incomplete or inconsistent.
+7. Match any MRR figure used for production reporting against Paystack Live. Moniger does not yet persist a Live/Test marker on subscription rows, so local row eligibility alone does not prove the subscription is live.
 
 ### Vendor invoice attachments
 

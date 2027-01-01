@@ -361,9 +361,9 @@ export const createFormValidator = (schema: FormValidationSchema) => {
 };
 
 export const ValidationRules = {
-  required: (): ValidationRule<unknown> => ({
+  required: (message = "This field is required"): ValidationRule<unknown> => ({
     validate: (value) => value !== "" && value !== null && value !== undefined,
-    message: "This field is required",
+    message,
   }),
 
   trimmedRequired: (): ValidationRule<string> => ({

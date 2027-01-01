@@ -14,6 +14,8 @@ const subscription = (plan: WorkspaceSubscription["plan"], status: WorkspaceSubs
   provider: plan === "starter" ? "manual" : "paystack",
   providerSubscriptionId: plan === "starter" ? null : "SUB-TEST-REFERENCE",
   status,
+  trialEndsAt: null,
+  trialStartedAt: null,
   updatedAt: "2026-09-23T00:00:00.000Z",
 });
 

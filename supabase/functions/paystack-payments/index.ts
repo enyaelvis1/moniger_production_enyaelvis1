@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
+import { toJson } from "../_shared/json.ts";
 import { rejectAdminWorkspaceSupportRequest } from "../_shared/admin-workspace-support.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord, logSafeEdgeError } from "../_shared/edge-rate-limit.ts";
 import { getConfiguredAppBaseUrl } from "../_shared/app-base-url.ts";
@@ -60,8 +62,6 @@ const json = (body: Record<string, unknown>, status = 200) =>
 const isValidEmailAddress = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const isValidPaymentToken = (value: string) => /^[a-f0-9]{48}$/i.test(value);
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
-const asString = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-
 const createPaymentReference = (invoiceNumber: string) => {
   const cleanedInvoiceNumber = invoiceNumber.replace(/[^a-z0-9]/gi, "").slice(-10).toUpperCase() || "INVOICE";
   const suffix =
@@ -116,7 +116,7 @@ const loadMarketplaceRoutingConfig = async ({
   businessId,
   currency,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   amountKobo: number;
   businessId: string;
   currency: string;
@@ -166,7 +166,7 @@ const upsertPendingPaymentRecord = async ({
   marketplaceRouting,
   reference,
 }: {
-  adminClient: ReturnType<typeof createClient>;
+  adminClient: MonigerSupabaseClient;
   customerName: string;
   invoice: InvoiceRow;
   marketplaceRouting: MarketplaceRoutingConfig;
@@ -186,10 +186,10 @@ const upsertPendingPaymentRecord = async ({
     counterparty_name: customerName,
     created_by: null,
     currency: invoice.currency,
-    gateway: "paystack",
+    gateway: "paystack" as const,
     gateway_response: "Paystack checkout initialized.",
     invoice_id: invoice.id,
-    metadata: {
+    metadata: toJson({
       document_number: invoice.invoice_number,
       marketplace_routing:
         marketplaceRouting.status === "ready"
@@ -206,11 +206,11 @@ const upsertPendingPaymentRecord = async ({
       payment_public_token: invoice.payment_public_token,
       source: "paystack_public_link",
       synced_status: invoice.status,
-    },
+    }),
     paid_on: toDateOnly(invoice.due_date, invoice.issue_date),
     payment_reference: reference,
-    payment_type: "receivable",
-    status: "pending",
+    payment_type: "receivable" as const,
+    status: "pending" as const,
   };
 
   if (existingPayment?.id) {
@@ -288,7 +288,7 @@ Deno.serve(async (request) => {
     return json({ error: "Supabase environment variables are not configured for online payments." }, 500);
   }
 
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -319,7 +319,11 @@ Deno.serve(async (request) => {
     actorKey: paymentToken,
     adminClient,
     corsHeaders,
-    maxRequests: payload.action === "initialize-payment" ? 6 : 30,
+    maxRequests: payload.action === "initialize-payment"
+      ? 6
+      : payload.action === "verify-payment"
+        ? 10
+        : 30,
     request,
     scope: `paystack-payments:${payload.action}`,
     windowSeconds: 60,

@@ -15,7 +15,16 @@ export const getEmailConfirmationRedirect = ({
   redirectTo: string;
 }) => {
   try {
-    const redirectUrl = new URL(redirectTo, origin);
+    const originUrl = new URL(origin);
+    if (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") {
+      return new URL("/dashboard", "https://moniger.invalid").toString();
+    }
+
+    const candidateUrl = new URL(redirectTo, originUrl.origin);
+    const safeRedirectPath = candidateUrl.origin === originUrl.origin
+      ? getSafeInternalPath(`${candidateUrl.pathname}${candidateUrl.search}${candidateUrl.hash}`, "/dashboard")
+      : "/dashboard";
+    const redirectUrl = new URL(safeRedirectPath, originUrl.origin);
     redirectUrl.searchParams.set("email_confirmed", "1");
 
     if (plan !== "starter") {
@@ -26,7 +35,12 @@ export const getEmailConfirmationRedirect = ({
 
     return redirectUrl.toString();
   } catch {
-    return redirectTo;
+    try {
+      const safeOrigin = new URL(origin);
+      return new URL("/dashboard", safeOrigin.origin).toString();
+    } catch {
+      return "https://moniger.invalid/dashboard";
+    }
   }
 };
 

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database, MonigerSupabaseClient } from "../_shared/database.types.ts";
 import { renderBrandedEmail } from "../_shared/branded-email.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit, isJsonRecord } from "../_shared/edge-rate-limit.ts";
 
@@ -62,7 +63,7 @@ Deno.serve(async (request) => {
   const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
-  let adminClient: ReturnType<typeof createClient> | null = null;
+  let adminClient: MonigerSupabaseClient | null = null;
   let contactMessageId = "";
   try {
     const parsedPayload = await request.json().catch(() => null);
@@ -90,7 +91,7 @@ Deno.serve(async (request) => {
       return json({ error: "Contact delivery is not configured." }, 500);
     }
 
-    adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
+    adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
     const ipHash = await hashValue(getClientIp(request));
     const rateLimitResponse = await enforceEdgeRateLimit({
       adminClient,

@@ -1,4 +1,5 @@
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import type { Database } from "../_shared/database.types.ts";
 import { enforceEdgeRateLimit, enforceRequestBodyLimit } from "../_shared/edge-rate-limit.ts";
 
 const corsHeaders = {
@@ -30,7 +31,7 @@ Deno.serve(async (request) => {
     return json({ error: "Public site config is not available." }, 500);
   }
 
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, supabaseServiceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const rateLimitResponse = await enforceEdgeRateLimit({
