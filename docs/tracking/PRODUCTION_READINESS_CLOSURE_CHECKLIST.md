@@ -8,7 +8,7 @@ This is the ordered execution checklist for closing the production-readiness gap
 
 **NO-GO for a customer-facing launch that accepts live money.** Billing reconciliation, hosted security verification, provider-backed payout UAT, operational recovery, and authenticated customer UAT still need evidence.
 
-The repo contains local, uncommitted billing, redirect, rate-limit, and dependency corrections. Do not treat these changes as deployed. The last production route smoke check served the app shell successfully but did not exercise authenticated or financial workflows. Supabase management verification returned HTTP 403 for the audit account, so deployed secret inventory and current function versions need an authorized review.
+The 2027-01-01 billing-eligibility, redirect, rate-limit, dependency, and SECURITY DEFINER changes are merged to `develop` and `main`. Both linked Supabase migrations are applied and verified, and all 17 changed Edge Functions are deployed. Production route and registration-bundle smoke checks passed. Authenticated and financial journeys were not exercised, and production secret values were not read.
 
 ## Evidence already recorded
 
@@ -16,12 +16,12 @@ The repo contains local, uncommitted billing, redirect, rate-limit, and dependen
 - [x] Paystack Live Growth is NGN 5,000/month and one active Growth subscription at that amount was observed.
 - [x] A read-only Paystack Live plan-list recheck on 2027-01-01 confirmed Growth plan `PLN_uvg9fvy0strlm4j` is active at NGN 5,000/month with one subscription. Business plan `PLN_uehs25s4jy0371b` is active at NGN 89,000/month with zero subscriptions. No provider billing data was changed.
 - [x] Source-level security contract coverage exists for all 17 configured Edge Function directories, with shared limiter, request-bound, and admin-action tests.
-- [x] The current local test suite passed with 60 files and 338 tests; the production build and frontend TypeScript check passed. ESLint passed with zero errors and 26 non-blocking React Fast Refresh warnings. Deno lint passed for all 40 Edge Function source files, and all 17 entrypoints type-checked. The production dependency audit found no known vulnerabilities.
+- [x] The current test suite passed with 60 files and 340 tests. The production build and frontend TypeScript check passed. ESLint passed with zero errors and 26 non-blocking React Fast Refresh warnings. Deno lint passed for all 40 Edge Function source files, all 17 entrypoints type-checked, and the production dependency audit found no known vulnerabilities.
 - [x] The production root and payment routes returned the app shell in the route smoke check. This is route availability evidence only.
 - [x] The latest local production-build Lighthouse run passed configured thresholds: Performance 0.94, Accessibility 0.96, Best Practices 1.00, LCP 1.8s, TBT 220ms, and CLS 0. Field performance on mid-range devices and Nigerian networks remains open.
 - [x] The recurring production operations and security review meeting is listed as a required open process item in the main readiness checklist.
-- [x] The local candidate records Paystack `live`/`test` mode from verified transaction evidence and excludes test and unverified subscriptions from Admin revenue and repricing. Migration `20270101112059_add_subscription_provider_mode.sql` passed an isolated local schema replay. It and the Edge Function changes remain unapplied/undeployed in the linked project.
-- [x] The local candidate rejects email-confirmation redirect URLs whose origin differs from the configured app origin, and applies tighter per-action limits to payment verification and subscription cancellation/verification.
+- [x] The deployed code records Paystack `live`/`test` mode from verified transaction evidence and excludes test and unverified subscriptions from Admin revenue and repricing. Migration `20270101112059_add_subscription_provider_mode.sql` is applied to the linked project and its field/constraint were verified.
+- [x] The deployed code rejects email-confirmation redirect URLs whose origin differs from the configured app origin, and applies tighter per-action limits to payment verification and subscription cancellation/verification.
 - [x] All 17 Edge Function entrypoints pass `deno check` on Deno 2.1.4, matching the version in the latest hosted runtime evidence. A pinned CI check is now included. This is compile evidence only and does not replace deployed runtime security testing.
 - [x] The Paystack checkout URL returned by the backend is now restricted to HTTPS URLs on `checkout.paystack.com` before browser navigation. Unit tests cover accepted and hostile redirect values.
 - [x] The production route smoke check returned the app shell for `/`, `/pay/test-token`, and its confirmation route. The confirmation page displayed its expected invalid-fixture message. This does not verify an authenticated or real payment flow.
@@ -45,8 +45,8 @@ The repo contains local, uncommitted billing, redirect, rate-limit, and dependen
 - [ ] Identify the Test-mode Growth NGN 29,000 and Business NGN 89,000 subscriptions that still generate notices. Cancel or migrate only confirmed Moniger test subscriptions and verify their reminders stop. Do not modify Live subscriptions during test cleanup.
 - [ ] Match every active paid Moniger subscription to the correct Paystack Live subscription using provider IDs and provider evidence. Record next renewal amounts and dates.
 - [ ] Reconcile the Reallawn subscription by retrieving its provider customer ID, subscription ID, plan code, status, renewal date, and Live/Test environment. Correct its plan, amount, entitlement, and linkage only after that provider match. Write an admin audit event for any data correction.
-- [ ] Deploy the local Admin Subscriptions pricing and revenue safeguards after review. Confirm Starter, inactive, free/manual, zero-amount, and unlinked records are excluded from recurring revenue, and ineligible rows do not offer repricing.
-- [x] Add persisted provider-mode evidence for new verified Paystack subscription transactions. The migration is `20270101112059_add_subscription_provider_mode.sql`; it passed the isolated local schema replay. Historical and unverified rows remain `NULL` until they are matched against Paystack. Hosted application and function deployment remain pending.
+- [x] Deploy the Admin Subscriptions pricing and revenue safeguards. The production UI and Edge Function exclude Starter, inactive, free/manual, zero-amount, and unlinked records from recurring revenue, and ineligible rows do not offer repricing. Historical provider reconciliation remains open.
+- [x] Add and deploy persisted provider-mode evidence for verified Paystack subscription transactions. Migration `20270101112059_add_subscription_provider_mode.sql` is applied and verified. Historical and unverified rows remain `NULL` until they are matched against Paystack.
 - [ ] Run safe Growth and Business checkout tests. Verify initialization, amount, currency, callback, webhook settlement, entitlement, renewal date, and customer notification without creating an unintended live charge.
 - [ ] Confirm old NGN 29,000 notices stop for the affected account and new renewal notices match the provider-confirmed amount.
 
@@ -54,9 +54,10 @@ The repo contains local, uncommitted billing, redirect, rate-limit, and dependen
 
 ## Phase 3 — Close security verification gaps
 
-- [ ] Verify current production secrets and deployed versions for payment, webhook, subscription, payout, routing, email, support-session, and admin functions using authorized access.
+- [x] Verified the active versions of all 17 Edge Functions and applied migrations through authorized Supabase CLI access.
+- [ ] Verify production secrets and compare deployed function source/configuration against the release candidate. Do not copy secret values into evidence.
 - [x] Resolve the full-file Deno lint and type-check backlog. All 40 Edge Function source files pass Deno lint and all 17 configured entrypoints pass `deno check` with Deno 2.1.4. `pnpm check:edge-functions` runs both checks and is wired into the security-audit workflow. This does not establish deployed runtime behavior.
-- [x] Add code-level action limits for payment initialization/verification, workspace subscription checkout/cancel/verification, and wallet top-up verification. Values and runtime gaps are recorded in `ENDPOINT_SECURITY_CHECKLIST.md`. Changes remain local until deployed.
+- [x] Add and deploy code-level action limits for payment initialization/verification, workspace subscription checkout/cancel/verification, and wallet top-up verification. Values and runtime gaps are recorded in `ENDPOINT_SECURITY_CHECKLIST.md`. Negative, abuse, and concurrency runtime tests remain open.
 - [ ] Run the endpoint matrix against a disposable local or staging Supabase project for all 17 configured functions. Cover missing authentication, wrong role, forged workspace/resource IDs, malformed and oversized input, rate limits, and safe errors.
 - [ ] Run concurrent requests at and above configured limits. Verify throttled requests cannot mutate data and one user or workspace cannot consume another tenant's quota.
 - [ ] Verify RLS and service-role application checks with at least two workspaces and owner, admin, accountant, and member roles. Test reads and denied mutations for bills, vendors, wallets, payouts, invoices, customers, and subscriptions.
@@ -107,17 +108,18 @@ The repo contains local, uncommitted billing, redirect, rate-limit, and dependen
 - [ ] Assign launch-day monitoring and daily payment/payout reconciliation owners for the first week. Record stop conditions and rollback triggers.
 - [ ] Schedule a recurring production operations and security review meeting. Agree on the owner, attendees, cadence, and standing agenda for billing, security, incidents, reliability, support, and open risks.
 - [ ] Create an action log for the meeting with decision, owner, due date, evidence, and follow-up status. Hold the first review and record its decisions.
-- [x] Upgrade the vulnerable direct and transitive frontend toolchain dependencies and pin patched compatible ranges. The full local dependency audit reports no known vulnerabilities. The lockfile change remains uncommitted and is not evidence about deployed assets.
+- [x] Upgrade and publish the patched direct and transitive frontend toolchain dependencies. The full production dependency audit reports no known vulnerabilities. This does not replace hosted asset or runtime verification.
 
 **Pass condition** — alerts, recovery, rollback, escalation, launch monitoring, and recurring review ownership are operational and evidenced.
 
 ## Phase 7 — Final release decision
 
-- [ ] Run the relevant build, full tests, lint, dependency audit, production-route checks, webhook checks, and safe checkout checks against the final candidate. On 2027-01-01, tests (60 files, 338 tests), build, TypeScript app check, Deno lint for 40 files, all 17 Deno checks, dependency audit, production-route smoke, and the release-security config check passed. ESLint had 26 non-blocking React Fast Refresh warnings and zero errors. Webhook/checkout UAT remains open.
-- [ ] Confirm all required migrations and Edge Functions are applied/deployed at the candidate versions. Record remote evidence from authorized project access.
+- [x] Run the build, full tests, lint, dependency audit, production-route checks, and release-security configuration check. On 2027-01-01, tests (60 files, 340 tests), build, TypeScript app check, Deno lint for 40 files, all 17 Deno checks, dependency audit, production-route smoke, and the release-security check passed. ESLint had 26 non-blocking React Fast Refresh warnings and zero errors.
+- [ ] Complete hosted webhook and safe checkout UAT. No live charge or payout was created during this rollout.
+- [x] Confirmed required migrations `20270101112059` and `20270101141849` are applied and all 17 changed Edge Functions are active. Remote status was checked with the authorized Supabase CLI.
 - [ ] Confirm no unresolved P0 security, billing, money-movement, customer-data, recovery, or support issue remains. Any accepted lower-severity risk has an approver, mitigation, owner, and review date.
 - [ ] Record the final GO or NO-GO decision, release owner, approver, date, commit, deployments, and evidence links in the release record.
-- [ ] After deployment, perform non-destructive production smoke checks and verify monitoring. Do not create live charges or payouts unless a separately approved test explicitly requires them.
+- [ ] Verify production monitoring and alerts. Non-destructive public-route and registration-bundle smoke checks passed after deployment. Do not create live charges or payouts unless a separately approved test explicitly requires them.
 
 ## Related checklists
 

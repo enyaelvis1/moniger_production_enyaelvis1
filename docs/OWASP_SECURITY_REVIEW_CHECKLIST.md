@@ -101,8 +101,8 @@ Current branch at review time: `codex/secure-definer-rpc-acls`
 - [x] Move registration email availability behind the rate-limited `auth-email` Edge Function so the browser no longer calls the Auth-user lookup RPC directly.
 - [x] Restrict `is_admin_user` to the current signed-in user and require workspace membership inside the paid-feature access helper.
 - [x] Pin the two mutable trigger-function search paths and revoke the default `PUBLIC` execute grant for future functions created by the migration owner.
-- [ ] Apply migrations `20270101112059` and `20270101141849` to the linked project and verify each role's execute privileges from Postgres.
-- [ ] Re-run the database security advisor and document the remaining intentional invitation-token preview warning.
+- [x] Applied migrations `20270101112059` and `20270101141849` to linked project `qfhjlqskucabzxepqbpl` on 2027-01-01 and verified the resulting SECURITY DEFINER execute grants and future-function defaults from Postgres.
+- [x] Re-ran the linked database security advisor. Remaining findings are the intentional anonymous capability-token invitation preview, expected warnings for explicitly reviewed authenticated workspace/RLS functions, and two Supabase Auth configuration warnings listed below.
 - Invitation preview remains available to `anon` because the request must possess a high-entropy invitation token. No workspace write or invitation acceptance is allowed without a signed-in user whose email matches the invitation.
 - **Risk**
   - A callable SECURITY DEFINER function can bypass RLS. Public or broad execution grants can expose cross-workspace data or permit financial state changes.
@@ -130,7 +130,7 @@ Current branch at review time: `codex/secure-definer-rpc-acls`
 - [x] Enforce the selected workspace boundary through restrictive RLS policies, including parent-scoped invoice items and the workspace row itself. Read-only global bank and bill-category reference data remains available; writes and Storage access are denied.
 - [x] Reject the support token in service-role functions that can change account security, email, payments, routing, subscriptions, funding, or payouts. The support-session endpoint verifies the JWT with Supabase Auth and checks session state on a short interval.
 - [x] Record session start and end with actor, target, workspace, reason, and session ID in the workspace audit log.
-- [x] Applied migration `20261228150000_enforce_expiring_admin_workspace_support.sql` and deployed `admin-console`, `workspace-support-session`, plus the eight affected service-role functions. All 17 configured functions are active. Production frontend rollout and authenticated staging UAT remain pending.
+- [x] Applied migration `20261228150000_enforce_expiring_admin_workspace_support.sql` and deployed `admin-console`, `workspace-support-session`, plus the eight affected service-role functions. All 17 configured functions are active. The production frontend is deployed. Authenticated support-session UAT remains pending.
 - **Risk**
   - An unscoped or write-capable support session could expose customer information or move money under a user's identity.
 - **Test**
