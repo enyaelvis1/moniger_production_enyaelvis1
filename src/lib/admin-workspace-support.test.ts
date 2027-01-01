@@ -28,10 +28,12 @@ const encodeToken = (payload: Record<string, unknown>) => {
 const supportContext: AdminWorkspaceSupportContext = {
   adminUserId: "admin-id",
   adminEmail: "admin@moniger.test",
+  authSessionId: "auth-session-id",
   businessId: "business-id",
   expiresAt: "2027-01-01T00:20:00.000Z",
   reason: "Investigate the workspace access issue",
   sessionId: "support-session-id",
+  targetUserId: "target-user-id",
   targetEmail: "owner@example.com",
   targetName: "Workspace Owner",
   workspaceName: "Test Workspace",
@@ -83,25 +85,39 @@ describe("admin workspace support auth isolation", () => {
 });
 
 describe("admin workspace support token claims", () => {
-  it("reads the signed support identifiers and recognizes the token marker", () => {
+  it("matches a support token to its per-session context", () => {
+    const token = encodeToken({
+      session_id: "auth-session-id",
+      sub: "target-user-id",
+    });
+    expect(readAdminWorkspaceSupportClaims(token)).toEqual({
+      authSessionId: "auth-session-id",
+      targetUserId: "target-user-id",
+      legacyAdminUserId: null,
+      legacySessionId: null,
+      hasLegacySupportMarker: false,
+    });
+    expect(isAdminWorkspaceSupportToken(token, supportContext)).toBe(true);
+    expect(isAdminWorkspaceSupportToken(token, { ...supportContext, authSessionId: "different-session" })).toBe(false);
+  });
+
+  it("does not classify a normal account session as support without its tab context", () => {
+    const token = encodeToken({ session_id: "regular-session-id", sub: "target-user-id" });
+    expect(isAdminWorkspaceSupportToken(token, null)).toBe(false);
+    expect(isAdminWorkspaceSupportToken(token, supportContext)).toBe(false);
+  });
+
+  it("fails closed for previously issued account-wide legacy markers", () => {
     const token = encodeToken({
       app_metadata: {
         moniger_admin_support_admin_id: "admin-id",
         moniger_admin_support_session_id: "support-session-id",
       },
+      session_id: "legacy-auth-session-id",
       sub: "target-user-id",
     });
-    expect(readAdminWorkspaceSupportClaims(token)).toEqual({
-      adminUserId: "admin-id",
-      sessionId: "support-session-id",
-      targetUserId: "target-user-id",
-    });
-    expect(isAdminWorkspaceSupportToken(token)).toBe(true);
-  });
-
-  it("rejects tokens without a complete support claim set", () => {
-    const token = encodeToken({ app_metadata: { moniger_admin_support_session_id: "support-session-id" }, sub: "target-user-id" });
-    expect(readAdminWorkspaceSupportClaims(token)).toBeNull();
-    expect(isAdminWorkspaceSupportToken(token)).toBe(false);
+    expect(isAdminWorkspaceSupportToken(token, supportContext)).toBe(true);
+    expect(isAdminWorkspaceSupportToken(token, { ...supportContext, sessionId: "other-support-session" })).toBe(true);
+    expect(isAdminWorkspaceSupportToken(token, null)).toBe(true);
   });
 });

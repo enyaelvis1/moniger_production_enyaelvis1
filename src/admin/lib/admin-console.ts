@@ -697,6 +697,7 @@ type WorkspaceSupportStartResult = {
   accessToken: string;
   adminUserId: string;
   adminEmail: string;
+  authSessionId: string;
   businessId: string;
   expiresAt: string;
   reason: string;
@@ -735,10 +736,12 @@ export const startWorkspaceSupportHandoff = async ({
       context: {
         adminUserId: startResult.adminUserId,
         adminEmail: startResult.adminEmail,
+        authSessionId: startResult.authSessionId,
         businessId: startResult.businessId,
         expiresAt: startResult.expiresAt,
         reason: startResult.reason,
         sessionId: startResult.sessionId,
+        targetUserId: startResult.targetUserId,
         targetEmail: startResult.targetEmail,
         targetName: startResult.targetName,
         workspaceName: startResult.workspaceName,

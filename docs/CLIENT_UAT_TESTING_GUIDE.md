@@ -405,16 +405,18 @@ Test steps:
 1. Sign in as a Super Admin with MFA completed when enrolled, then open `Admin -> Users` or `Admin -> Businesses`.
 2. Choose an owner or active workspace member, select the workspace, enter a support reason of at least 12 characters, and choose `Open as user`.
 3. Confirm the separate tab accepts the support session and reaches the user's dashboard without asking for the user's password. The admin tab must remain signed in as the super admin while the support tab uses its own isolated Supabase auth channel. The read-only support banner must identify the admin, user, workspace, reason, and expiry.
-4. Navigate the user's dashboard and read-only workspace pages, including invoices, bills, vendors, and reports.
-5. Attempt a harmless database write through a normal workspace action and confirm the UI blocks it or the server returns a permission error. Do not submit a payment, payout, email, or other live financial action.
-6. End the support session and confirm the support tab signs out. Confirm a reload or further query cannot read workspace data after ending the session.
-7. Repeat with a non-Super Admin and confirm the server denies session start. Confirm access to another workspace and to an inactive member is denied.
+4. While support access is open, sign in normally as the selected customer in a separate browser tab or profile. Confirm the normal sign-in reaches the workspace without a support banner or read-only restrictions. The support start must not change the customer's account-wide auth metadata.
+5. Navigate the support tab's dashboard and read-only workspace pages, including invoices, bills, vendors, and reports.
+6. Attempt a harmless database write through a normal workspace action and confirm the UI blocks it or the server returns a permission error. Do not submit a payment, payout, email, or other live financial action.
+7. End the support session and confirm the support tab signs out. Confirm a reload or further query cannot read workspace data after ending the session.
+8. Repeat with a non-Super Admin and confirm the server denies session start. Confirm access to another workspace and to an inactive member is denied.
 
 Expected result:
 
 - The support session opens the real workspace UI as the selected owner/member without changing the admin tab's authentication.
 - Reads are limited to the selected workspace and session. Writes, payouts, payments, email actions, and private Storage objects remain unavailable.
 - The session ends immediately from the admin action and expires automatically after 20 minutes. The support tab clears its session when it detects either condition, and database access is denied after ending or expiry.
+- A normal login created while an admin starts a support session remains a normal workspace session. Support read-only status is bound only to the support auth session ID.
 - Start, end, and failed-start events are audit logged with the admin, target, workspace, reason, and support session ID.
 
 ## 5. Workspace Subscription And Payment Confirmation Flows
@@ -680,6 +682,7 @@ The current release is ready for structured client UAT around:
 4. For an active subscription whose stored amount differs from the catalog, open **Settings -> Profile -> Review subscription price** and confirm both amounts and the replacement behavior are explained.
 5. In a disposable/test workspace, complete the replacement checkout and confirm the subscription row uses the current catalog amount and the previous Paystack recurring subscription is disabled after verification. Cancel checkout once and confirm the existing subscription remains active.
 6. Sign in as the active Growth test user, refresh and re-login, and confirm Bills, Vendors, Reports, and Team are enabled.
+7. Confirm the Dashboard and Funding balance load without `permission denied for function has_workspace_operational_access`. Verify the authenticated user can check access only for a workspace where they are an active member.
 
 ### Admin subscription reconciliation
 
@@ -718,6 +721,7 @@ Run the two-workspace, storage, and provider checks only with disposable/staging
 3. Confirm a workspace can be selected, a reason of at least 12 characters is required, and the confirmation explains that the session is audited and expires after 20 minutes.
 4. Start the session and confirm the verification page shows the admin identity, selected user, workspace, subscription status, wallet totals, and recent invoices, bills, customers, vendors, team, and payments. The admin remains signed in as themselves; this is read-only support access, not a user login.
 5. Confirm there are no edit, payment, payout, credential, or vendor bank-account-number controls or values in the verification page.
+   Confirm the support tab does not call `upsert_account_session_inventory` or show a `42501` read-only-session error. A normal user session should continue to sync its session inventory.
 6. End the session and confirm the page closes. Try reloading its URL and confirm the server rejects the ended session.
 7. Confirm the audit log contains session start and end entries with the admin actor, target user, workspace, reason, and session ID.
 8. Repeat as a support-role admin and confirm the session cannot be started or read.

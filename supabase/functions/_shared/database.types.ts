@@ -175,6 +175,7 @@ export type Database = {
       admin_workspace_support_sessions: {
         Row: {
           admin_user_id: string
+          auth_session_id: string | null
           business_id: string
           created_at: string
           ended_at: string | null
@@ -186,6 +187,7 @@ export type Database = {
         }
         Insert: {
           admin_user_id: string
+          auth_session_id?: string | null
           business_id: string
           created_at?: string
           ended_at?: string | null
@@ -197,6 +199,7 @@ export type Database = {
         }
         Update: {
           admin_user_id?: string
+          auth_session_id?: string | null
           business_id?: string
           created_at?: string
           ended_at?: string | null
