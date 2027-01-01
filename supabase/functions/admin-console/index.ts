@@ -840,16 +840,12 @@ type WorkspaceSupportAdminClient = MonigerSupabaseClient;
 
 const createAdminWorkspaceSupportAccessToken = async ({
   adminClient,
-  adminUserId,
   anonKey,
-  sessionId,
   supabaseUrl,
   targetUserId,
 }: {
   adminClient: WorkspaceSupportAdminClient;
-  adminUserId: string;
   anonKey: string;
-  sessionId: string;
   supabaseUrl: string;
   targetUserId: string;
 }) => {
@@ -858,88 +854,36 @@ const createAdminWorkspaceSupportAccessToken = async ({
   const targetUser = targetResponse.data.user;
   if (!targetUser?.email) throw new Error("The selected workspace user does not have an email sign-in address.");
 
-  const originalMetadata = asRecord(targetUser.app_metadata);
-  let accessToken: string | null = null;
-  let temporaryMetadataWasSet = false;
-  let sessionCreationError: unknown;
-  let sessionCreationFailed = false;
+  const linkResponse = await adminClient.auth.admin.generateLink({
+    email: targetUser.email,
+    type: "magiclink",
+  });
+  if (linkResponse.error) throw linkResponse.error;
+  const tokenHash = asString(linkResponse.data.properties?.hashed_token);
+  if (!tokenHash) throw new Error("Supabase did not return a one-time workspace sign-in token.");
 
-  try {
-    const metadataResponse = await adminClient.auth.admin.updateUserById(targetUserId, {
-      app_metadata: {
-        ...originalMetadata,
-        moniger_admin_support_admin_id: adminUserId,
-        moniger_admin_support_session_id: sessionId,
-      },
-    });
-    if (metadataResponse.error) throw metadataResponse.error;
-    temporaryMetadataWasSet = true;
-
-    const linkResponse = await adminClient.auth.admin.generateLink({
-      email: targetUser.email,
-      type: "magiclink",
-    });
-    if (linkResponse.error) throw linkResponse.error;
-    const tokenHash = asString(linkResponse.data.properties?.hashed_token);
-    if (!tokenHash) throw new Error("Supabase did not return a one-time workspace sign-in token.");
-
-    const targetAuthClient = createClient<Database>(supabaseUrl, anonKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    });
-    const verificationResponse = await targetAuthClient.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
-    if (verificationResponse.error) throw verificationResponse.error;
-    const supportSession = verificationResponse.data.session;
-    if (!supportSession?.access_token || supportSession.user.id !== targetUserId) {
-      throw new Error("Supabase did not create a session for the selected workspace user.");
-    }
-
-    const tokenClaims = readJwtClaims(`Bearer ${supportSession.access_token}`);
-    const tokenMetadata = asRecord(tokenClaims?.app_metadata);
-    if (
-      asString(tokenClaims?.sub) !== targetUserId ||
-      asString(tokenMetadata.moniger_admin_support_session_id) !== sessionId ||
-      asString(tokenMetadata.moniger_admin_support_admin_id) !== adminUserId
-    ) {
-      throw new Error("The workspace support session token was missing its scoped support claims.");
-    }
-
-    // Keep this short-lived session active until the browser tab has accepted it.
-    // The workspace-support endpoint revokes it when the audited support session ends.
-    accessToken = supportSession.access_token;
-  } catch (error) {
-    sessionCreationError = error;
-    sessionCreationFailed = true;
+  const targetAuthClient = createClient<Database>(supabaseUrl, anonKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+  const verificationResponse = await targetAuthClient.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
+  if (verificationResponse.error) throw verificationResponse.error;
+  const supportSession = verificationResponse.data.session;
+  if (!supportSession?.access_token || supportSession.user.id !== targetUserId) {
+    throw new Error("Supabase did not create a session for the selected workspace user.");
   }
 
-  if (temporaryMetadataWasSet) {
-    const latestTargetResponse = await adminClient.auth.admin.getUserById(targetUserId);
-    if (latestTargetResponse.error) throw latestTargetResponse.error;
-    const latestMetadata = asRecord(latestTargetResponse.data.user.app_metadata);
-    if (asString(latestMetadata.moniger_admin_support_session_id) === sessionId) {
-      const restoredMetadata = { ...latestMetadata };
-      for (const key of ["moniger_admin_support_admin_id", "moniger_admin_support_session_id"]) {
-        if (Object.prototype.hasOwnProperty.call(originalMetadata, key)) {
-          restoredMetadata[key] = originalMetadata[key];
-        } else {
-          delete restoredMetadata[key];
-        }
-      }
-      const restoreResponse = await adminClient.auth.admin.updateUserById(targetUserId, {
-        app_metadata: restoredMetadata,
-      });
-      if (restoreResponse.error) throw restoreResponse.error;
-    }
+  const tokenClaims = readJwtClaims(`Bearer ${supportSession.access_token}`);
+  const authSessionId = asString(tokenClaims?.session_id);
+  if (asString(tokenClaims?.sub) !== targetUserId || !authSessionId) {
+    throw new Error("The workspace support session token was missing its per-session identifier.");
   }
 
-  if (sessionCreationFailed) {
-    throw sessionCreationError;
-  }
-
-  if (!accessToken) throw new Error("The workspace support session could not be created.");
-  return accessToken;
+  // The support read-only scope is bound to this auth session in the database.
+  // No account-wide auth metadata is changed, so concurrent user logins remain regular.
+  return { accessToken: supportSession.access_token, authSessionId };
 };
 
 const getAnnouncementStatus = ({
@@ -2189,17 +2133,31 @@ Deno.serve(async (request) => {
         }
 
         const sessionId = asString(sessionResponse.data.id);
-        let supportAccessToken: string;
+        let supportAccessToken: string | null = null;
+        let authSessionId: string | null = null;
         try {
-          supportAccessToken = await createAdminWorkspaceSupportAccessToken({
+          const supportToken = await createAdminWorkspaceSupportAccessToken({
             adminClient,
-            adminUserId: user.id,
             anonKey: supabaseAnonKey,
-            sessionId,
             supabaseUrl,
             targetUserId,
           });
+          supportAccessToken = supportToken.accessToken;
+          authSessionId = supportToken.authSessionId;
+          const sessionBindingResponse = await adminClient
+            .from("admin_workspace_support_sessions")
+            .update({ auth_session_id: authSessionId })
+            .eq("id", sessionId)
+            .eq("target_user_id", targetUserId)
+            .is("auth_session_id", null)
+            .select("id")
+            .maybeSingle();
+          if (sessionBindingResponse.error) throw sessionBindingResponse.error;
+          if (!sessionBindingResponse.data) throw new Error("The workspace support session could not be bound to its auth session.");
         } catch (error) {
+          if (supportAccessToken) {
+            await adminClient.auth.admin.signOut(supportAccessToken, "local").catch(() => undefined);
+          }
           const endedAt = new Date().toISOString();
           await adminClient
             .from("admin_workspace_support_sessions")
@@ -2222,8 +2180,13 @@ Deno.serve(async (request) => {
           throw error;
         }
 
+        if (!supportAccessToken || !authSessionId) {
+          throw new Error("The workspace support session could not be created.");
+        }
+
         return json({
           accessToken: supportAccessToken,
+          authSessionId,
           adminUserId: user.id,
           adminEmail: asString(user.email),
           businessId,

@@ -1,5 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isAdminWorkspaceSupportToken } from "@/lib/admin-workspace-support";
 import { getCurrentDeviceSnapshot } from "@/lib/device";
 import type { AppAuthMethod, AuthenticatorAssuranceLevel } from "@/lib/mfa";
 import { getSessionIdFromAccessToken } from "@/lib/mfa-recovery";
@@ -107,6 +108,12 @@ export const syncCurrentAccountSessionInventory = async ({
   isRecoveryBypassActive: boolean;
   session: Session;
 }) => {
+  // Temporary admin workspace sessions are intentionally read-only. Do not
+  // attempt to write the admin's support session into the user's inventory.
+  if (isAdminWorkspaceSupportToken(session.access_token)) {
+    return;
+  }
+
   const sessionId = getSessionIdFromAccessToken(session.access_token);
 
   if (!sessionId) {

@@ -28,7 +28,7 @@ Deno.serve(async (request) => {
   const authorization = request.headers.get("Authorization");
   const claims = readAdminWorkspaceSupportClaims(authorization);
   if (!supabaseUrl || !anonKey || !serviceRoleKey) return json({ error: "Support session service is not configured." }, 503);
-  if (!claims?.sessionId || !claims.adminUserId || !claims.targetUserId) return json({ error: "A valid admin workspace support session is required." }, 403);
+  if (!claims?.authSessionId || !claims.targetUserId) return json({ error: "A valid admin workspace support session is required." }, 403);
 
   const userClient = createClient<Database>(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authorization ?? "" } },
@@ -39,17 +39,6 @@ Deno.serve(async (request) => {
   });
   const { data: { user }, error: userError } = await userClient.auth.getUser();
   if (userError || !user || user.id !== claims.targetUserId) return json({ error: "The support session user could not be verified." }, 401);
-
-  const rateLimit = await enforceEdgeRateLimit({
-    actorKey: `${claims.adminUserId}:${claims.sessionId}`,
-    adminClient,
-    corsHeaders,
-    maxRequests: 30,
-    request,
-    scope: "workspace-support-session",
-    windowSeconds: 60,
-  });
-  if (rateLimit) return rateLimit;
 
   let body: Record<string, unknown>;
   try {
@@ -62,20 +51,38 @@ Deno.serve(async (request) => {
 
   const action = asString(body.action);
   const sessionId = asString(body.sessionId).trim();
-  if ((action !== "status" && action !== "end") || !sessionId || sessionId !== claims.sessionId) {
+  if ((action !== "status" && action !== "end") || !sessionId) {
     return json({ error: "The requested support session does not match this signed-in session." }, 403);
   }
 
-  const sessionResponse = await adminClient
+  let sessionQuery = adminClient
     .from("admin_workspace_support_sessions")
-    .select("id, admin_user_id, target_user_id, business_id, reason, expires_at, ended_at")
+    .select("id, admin_user_id, target_user_id, business_id, reason, expires_at, ended_at, auth_session_id")
     .eq("id", sessionId)
-    .eq("admin_user_id", claims.adminUserId)
-    .eq("target_user_id", claims.targetUserId)
-    .maybeSingle();
+    .eq("target_user_id", claims.targetUserId);
+  if (claims.hasLegacySupportMarker) {
+    if (!claims.legacySessionId || !claims.legacyAdminUserId || sessionId !== claims.legacySessionId) {
+      return json({ error: "The requested support session does not match this signed-in session." }, 403);
+    }
+    sessionQuery = sessionQuery.eq("admin_user_id", claims.legacyAdminUserId);
+  } else {
+    sessionQuery = sessionQuery.eq("auth_session_id", claims.authSessionId);
+  }
+  const sessionResponse = await sessionQuery.maybeSingle();
   if (sessionResponse.error) return json({ error: "Could not verify the support session." }, 503);
   const session = sessionResponse.data;
   if (!session) return json({ active: false, error: "This support session has ended." }, 410);
+
+  const rateLimit = await enforceEdgeRateLimit({
+    actorKey: `${session.admin_user_id}:${session.id}`,
+    adminClient,
+    corsHeaders,
+    maxRequests: 30,
+    request,
+    scope: "workspace-support-session",
+    windowSeconds: 60,
+  });
+  if (rateLimit) return rateLimit;
 
   if (action === "end") {
     const endedAt = session.ended_at ?? new Date().toISOString();
@@ -84,13 +91,13 @@ Deno.serve(async (request) => {
         .from("admin_workspace_support_sessions")
         .update({ ended_at: endedAt })
         .eq("id", sessionId)
-        .eq("admin_user_id", claims.adminUserId)
+        .eq("admin_user_id", session.admin_user_id)
         .eq("target_user_id", claims.targetUserId)
         .is("ended_at", null);
       if (updateResponse.error) return json({ error: "Could not end the support session." }, 503);
       await adminClient.from("audit_logs").insert({
         action: "admin_workspace_support_ended_by_admin",
-        actor_user_id: claims.adminUserId,
+        actor_user_id: session.admin_user_id,
         business_id: session.business_id,
         detail: { admin_action: true, support_session_id: sessionId, target_user_id: claims.targetUserId },
         entity_id: sessionId,
@@ -113,7 +120,7 @@ Deno.serve(async (request) => {
     .from("admin_workspace_support_sessions")
     .update({ last_viewed_at: new Date().toISOString() })
     .eq("id", sessionId)
-    .eq("admin_user_id", claims.adminUserId)
+    .eq("admin_user_id", session.admin_user_id)
     .eq("target_user_id", claims.targetUserId)
     .is("ended_at", null);
   if (viewedResponse.error) return json({ error: "Could not refresh the support session status." }, 503);

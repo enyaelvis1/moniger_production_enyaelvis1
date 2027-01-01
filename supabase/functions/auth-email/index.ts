@@ -205,8 +205,6 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
   }
-  const supportDenied = rejectAdminWorkspaceSupportRequest(request, corsHeaders);
-  if (supportDenied) return supportDenied;
   const bodyLimitResponse = await enforceRequestBodyLimit({ corsHeaders, maxBytes: 16 * 1024, request, requireJson: true });
   if (bodyLimitResponse) return bodyLimitResponse;
 
@@ -231,6 +229,8 @@ Deno.serve(async (request) => {
     const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false },
     });
+    const supportDenied = await rejectAdminWorkspaceSupportRequest(request, adminClient, corsHeaders);
+    if (supportDenied) return supportDenied;
 
     const now = Date.now();
     const windowStartedAt = getRateLimitWindowStart(now);
